@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"sync"
 	"time"
 
@@ -259,52 +260,46 @@ func (e *Engine) pollStats(ctx context.Context) {
 	}
 }
 
-func (e *Engine) Latency(ctx context.Context, profile model.Profile, settings model.Settings, dataDirectory string) (time.Duration, error) {
-	proxyPort, err := freePort()
-	if err != nil {
-		return 0, err
+func (e *Engine) Latency(ctx context.Context, profile model.Profile, _ model.Settings, _ string) (time.Duration, error) {
+	address := net.JoinHostPort(profile.Server, fmt.Sprint(profile.Port))
+	return measureTCPConnectLatency(ctx, address, 3)
+}
+
+// measureTCPConnectLatency reports the median TCP handshake time. Tunnel
+// health is checked separately, so the UI ping does not include VLESS,
+// REALITY/TLS and HTTP probe setup time.
+func measureTCPConnectLatency(ctx context.Context, address string, attempts int) (time.Duration, error) {
+	if attempts < 1 {
+		return 0, errors.New("latency attempts must be positive")
 	}
-	controllerPort, err := freePort()
-	if err != nil {
-		return 0, err
-	}
-	for controllerPort == proxyPort {
-		controllerPort, err = freePort()
-		if err != nil {
-			return 0, err
+
+	samples := make([]time.Duration, 0, attempts)
+	var lastErr error
+	for range attempts {
+		if err := ctx.Err(); err != nil {
+			lastErr = err
+			break
 		}
+		attemptCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		started := time.Now()
+		connection, err := (&net.Dialer{KeepAlive: -1}).DialContext(attemptCtx, "tcp", address)
+		duration := time.Since(started)
+		cancel()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		_ = connection.Close()
+		samples = append(samples, duration)
 	}
-	secret := randomSecret()
-	temporary := NewEngine()
-	options := StartOptions{
-		Profile: profile, Settings: settings, Mode: model.ModeSystemProxy,
-		DataDirectory: dataDirectory, ProxyPort: proxyPort,
-		ControllerPort: controllerPort, ControllerSecret: secret,
+	if len(samples) == 0 {
+		if lastErr == nil {
+			lastErr = errors.New("no latency samples")
+		}
+		return 0, fmt.Errorf("server latency test failed: %w", lastErr)
 	}
-	if err := temporary.Start(options); err != nil {
-		return 0, err
-	}
-	defer temporary.Stop()
-	proxyURL := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", fmt.Sprint(proxyPort))}
-	client := &http.Client{
-		Timeout:       5 * time.Second,
-		Transport:     &http.Transport{Proxy: http.ProxyURL(proxyURL), ForceAttemptHTTP2: true},
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, settings.LatencyTestURL, nil)
-	if err != nil {
-		return 0, err
-	}
-	started := time.Now()
-	response, err := client.Do(request)
-	if err != nil {
-		return 0, err
-	}
-	response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 400 {
-		return 0, fmt.Errorf("latency endpoint returned HTTP %d", response.StatusCode)
-	}
-	return time.Since(started), nil
+	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
+	return samples[len(samples)/2], nil
 }
 
 func freePort() (uint16, error) {

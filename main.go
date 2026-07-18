@@ -54,8 +54,8 @@ func main() {
 		os.Exit(1)
 	}
 	err = wails.Run(&options.App{
-		Title: "Vless VPN", Width: 980, Height: 720,
-		MinWidth: 760, MinHeight: 580,
+		Title: "Vless VPN", Width: 500, Height: 760, DisableResize: true,
+		MinWidth: 500, MinHeight: 760, MaxWidth: 500, MaxHeight: 760,
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 245, G: 247, B: 251, A: 1},
 		OnStartup:        app.startup, OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose,

@@ -13,7 +13,7 @@ import type {
   Subscription,
 } from "./types";
 
-type Tab = "overview" | "profiles" | "subscriptions" | "settings";
+type Tab = "overview" | "profiles" | "settings";
 type ModalName = "none" | "profile" | "subscription";
 
 const emptyStats = { uploadRate: 0, downloadRate: 0, uploadTotal: 0, downloadTotal: 0, connections: 0 };
@@ -164,31 +164,16 @@ function App() {
     } catch (error) { showError(error); }
   }
 
-  if (!data || !settings) return <div className="splash"><div className="brand-mark">V</div><span>Vless VPN</span></div>;
+  if (!data || !settings) return <div className="splash"><span>Vless VPN</span></div>;
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <button className="brand" onClick={() => setTab("overview")} aria-label="Vless VPN">
-          <div className="brand-mark">V</div><div><strong>Vless VPN</strong><small>{t("proxy")}</small></div>
-        </button>
-        <nav>
-          {(["overview", "profiles", "subscriptions", "settings"] as Tab[]).map((item) => (
-            <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{t(item)}</button>
-          ))}
-        </nav>
-        <div className="topbar-actions">
-          <div className={`status-chip ${status.state}`}><span className="status-dot" />{connectionLabel}</div>
-          <LocaleSwitch settings={settings} onSave={saveSettings} />
-        </div>
-      </header>
-
       <main>
         {notice && <div className={`notice ${notice.kind}`}><span>{notice.text}</span><button onClick={() => setNotice(null)}>×</button></div>}
 
         {tab === "overview" && (
           <section className="page overview-page">
-            <div className="page-heading centered"><span className="eyebrow">{t("proxy")}</span><h1>{connectionLabel}</h1><p>{t("proxyOnlyHint")}</p></div>
+            <div className={`page-heading centered connection-heading ${status.state}`}><h1>{status.state === "connected" && <span className="connection-status-light" />}{connectionLabel}</h1></div>
             <div className={`connection-card ${running ? "connected" : ""}`}>
               <div className="server-identity">
                 <div className="country-flag"><CountryFlag profile={active} /></div>
@@ -203,46 +188,44 @@ function App() {
               </select></label>
               <button className={`connect-button ${running ? "disconnect" : ""}`} onClick={toggleConnection} disabled={busy || changing || (!running && !selectedId)}>{changing ? t("connecting") : running ? t("disconnect") : t("connect")}</button>
               <button className="clipboard-button" onClick={importFromClipboard} disabled={busy}><span>＋</span>{t("clipboardAdd")}</button>
-            </div>
-            <div className="metrics-grid">
-              <MetricCard label={t("speed")} value={`↓ ${formatRate(status.stats.downloadRate)}`} secondary={`↑ ${formatRate(status.stats.uploadRate)}`} />
-              <MetricCard label={t("totalTraffic")} value={formatBytes(status.stats.downloadTotal + status.stats.uploadTotal)} secondary={t("session")} />
-              <MetricCard label={t("latency")} value={selectedId && latencies[selectedId]?.status === "ok" ? `${latencies[selectedId].ms} ms` : "—"} secondary={t("checkLatency")} action={selectedId ? () => testLatency([selectedId]) : undefined} />
+              <div className="connection-metrics">
+                <div className="metric-inline"><small>{t("speed")}</small><strong>↓ {formatRate(status.stats.downloadRate)}</strong><span>↑ {formatRate(status.stats.uploadRate)}</span></div>
+                <button className="metric-inline latency-inline" onClick={() => selectedId && testLatency([selectedId])} disabled={!selectedId || busy}><small>{t("latency")}</small><strong>{selectedId && latencies[selectedId]?.status === "ok" ? `${latencies[selectedId].ms} ms` : "—"}</strong><span>{t("checkLatency")}</span></button>
+              </div>
             </div>
           </section>
         )}
 
         {tab === "profiles" && (
           <section className="page">
-            <PageHeader title={t("profiles")} subtitle={t("serversAvailable")} actions={<><button className="ghost" onClick={() => testLatency(profiles.map((profile) => profile.id))} disabled={!profiles.length || busy}>{t("pingAll")}</button><button className="ghost" onClick={() => openProfile()}>{t("addManually")}</button><button className="primary" onClick={importFromClipboard} disabled={busy}>＋ {t("clipboardAdd")}</button></>} />
+            <PageHeader title={t("profiles")} actions={<button className="primary" onClick={importFromClipboard} disabled={busy}>＋ {t("clipboardAdd")}</button>} />
+            <div className="compact-actions"><button className="ghost" onClick={() => testLatency(profiles.map((profile) => profile.id))} disabled={!profiles.length || busy}>{t("pingAll")}</button><button className="ghost" onClick={() => openProfile()}>{t("addManually")}</button></div>
             {profiles.length === 0 ? <EmptyState text={t("clipboardHint")} action={t("clipboardAdd")} onAction={importFromClipboard} /> : <div className="profile-list">
               {profiles.map((profile) => <ProfileRow key={profile.id} profile={profile} active={status.activeProfileId === profile.id} selected={selectedId === profile.id} latency={latencies[profile.id]} t={t} onSelect={() => setSelectedId(profile.id)} onEdit={() => openProfile(profile.id)} onDelete={() => deleteProfile(profile.id)} onPing={() => testLatency([profile.id])} />)}
             </div>}
-          </section>
-        )}
-
-        {tab === "subscriptions" && (
-          <section className="page">
-            <PageHeader title={t("subscriptions")} subtitle={t("subscriptionHint")} actions={<button className="primary" onClick={importFromClipboard} disabled={busy}>＋ {t("clipboardAdd")}</button>} />
-            {subscriptions.length === 0 ? <EmptyState text={t("clipboardHint")} action={t("clipboardAdd")} onAction={importFromClipboard} /> : <div className="subscription-list">
-              {subscriptions.map((item) => <article key={item.id} className="subscription-card"><div className="subscription-icon">↻</div><div className="grow"><h3>{item.name}</h3><p className={item.lastError ? "danger" : ""}>{item.lastError || (item.lastRefresh ? `${t("updated")}: ${new Date(item.lastRefresh).toLocaleString(settings.locale)}` : t("never"))}</p></div><div className="row-actions"><button onClick={() => refreshSubscription(item.id)}>{t("refresh")}</button><button onClick={() => openSubscription(item.id)}>{t("edit")}</button><button className="danger" onClick={() => deleteSubscription(item.id)}>{t("delete")}</button></div></article>)}
+            <div className="section-heading"><h2>{t("subscriptions")}</h2><span>{subscriptions.length}</span></div>
+            {subscriptions.length === 0 ? <p className="section-empty">{t("noSubscriptions")}</p> : <div className="subscription-list">
+              {subscriptions.map((item) => <article key={item.id} className="subscription-card"><div className="grow"><h3>{item.name}</h3><p className={item.lastError ? "danger" : ""}>{item.lastError || (item.lastRefresh ? `${t("updated")}: ${new Date(item.lastRefresh).toLocaleString(settings.locale)}` : t("never"))}</p></div><div className="row-actions"><button aria-label={t("refresh")} title={t("refresh")} onClick={() => refreshSubscription(item.id)}>↻</button><button aria-label={t("edit")} title={t("edit")} onClick={() => openSubscription(item.id)}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={() => deleteSubscription(item.id)}>×</button></div></article>)}
             </div>}
           </section>
         )}
 
         {tab === "settings" && (
           <section className="page settings-page">
-            <PageHeader title={t("settings")} subtitle={t("settingsHint")} />
+            <PageHeader title={t("settings")} />
             <div className="settings-card">
               <SettingToggle label={t("autoStart")} checked={settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, launchAtLogin: value })} />
               <SettingToggle label={t("autoConnect")} checked={settings.autoConnect} disabled={!settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, autoConnect: value })} />
               <SettingToggle label={t("minimize")} checked={settings.minimizeToTray} onChange={(value) => saveSettings({ ...settings, minimizeToTray: value })} />
               <div className="setting-row"><div><strong>{t("language")}</strong><small>Русский / English</small></div><LocaleSwitch settings={settings} onSave={saveSettings} /></div>
             </div>
-            <div className="privacy-note"><span>✓</span><p><strong>{t("simpleAndPrivate")}</strong>{t("simpleAndPrivateHint")}</p></div>
           </section>
         )}
       </main>
+
+      <nav className="bottom-nav" aria-label="Navigation">
+        {(["overview", "profiles", "settings"] as Tab[]).map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{t(item)}</button>)}
+      </nav>
 
       {modal !== "none" && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal("none"); }}>
         {modal === "profile" && <Modal title={profileDraft.id ? t("edit") : t("addProfile")} onClose={() => setModal("none")} footer={<><button className="ghost" onClick={() => setModal("none")}>{t("cancel")}</button><button className="primary" disabled={busy} onClick={saveProfile}>{t("save")}</button></>}><ProfileForm profile={profileDraft} onChange={setProfileDraft} t={t} /></Modal>}
@@ -252,13 +235,12 @@ function App() {
   );
 }
 
-function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) { return <header className="page-header"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{actions && <div className="header-actions">{actions}</div>}</header>; }
+function PageHeader({ title, actions }: { title: string; actions?: React.ReactNode }) { return <header className="page-header"><h1>{title}</h1>{actions && <div className="header-actions">{actions}</div>}</header>; }
 function EmptyState({ text, action, onAction }: { text: string; action: string; onAction: () => void }) { return <div className="empty-state"><div className="empty-glyph">＋</div><p>{text}</p><button className="primary" onClick={onAction}>{action}</button></div>; }
-function MetricCard({ label, value, secondary, action }: { label: string; value: string; secondary: string; action?: () => void }) { return <article className={`metric-card ${action ? "clickable" : ""}`} onClick={action}><small>{label}</small><strong>{value}</strong><span>{secondary}</span></article>; }
 function CountryFlag({ profile }: { profile?: Pick<ProfileSummary, "name" | "server"> }) { const code = profile ? profileCountryCode(profile) : undefined; return code ? <span className={`fi fi-${code.toLowerCase()}`} role="img" aria-label={code} /> : <span aria-label="Unknown country">🌐</span>; }
 
 function ProfileRow({ profile, active, selected, latency, t, onSelect, onEdit, onDelete, onPing }: { profile: ProfileSummary; active: boolean; selected: boolean; latency?: LatencyResult; t: ReturnType<typeof translator>; onSelect: () => void; onEdit: () => void; onDelete: () => void; onPing: () => void }) {
-  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.server}:{profile.port}</p><div className="tags"><span>{profile.transport.toUpperCase()}</span><span>{profile.security.toUpperCase()}</span></div></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button onClick={(event) => { event.stopPropagation(); onEdit(); }}>{t("edit")}</button><button className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>{t("delete")}</button></div></article>;
+  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
 }
 
 function ProfileForm({ profile, onChange, t }: { profile: Profile; onChange: (value: Profile) => void; t: ReturnType<typeof translator> }) {

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "vless-vpn",
+  "outputfilename": "VlessVPN",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "NIDJEL"
+  },
+  "info": {
+    "companyName": "NIDJEL",
+    "productName": "Vless VPN",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 NIDJEL",
+    "comments": "Personal VLESS client powered by sing-box"
+  }
+}

@@ -1,0 +1,23 @@
+# Go/Wails build output
+build/bin/
+build/package/
+build/windows/icon.ico
+build/windows/installer/wails_tools.nsh
+build/windows/installer/tmp/
+*.syso
+
+# Frontend dependencies and generated bindings
+frontend/node_modules/
+frontend/wailsjs/
+frontend/package.json.md5
+frontend/dist/*
+!frontend/dist/.gitkeep
+
+# Local development
+.idea/
+.vscode/
+*.log
+
+# Runtime data should never be committed
+vault.dat
+proxy-state.json

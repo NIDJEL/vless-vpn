@@ -1,0 +1,72 @@
+//go:build windows
+
+package main
+
+import (
+	"embed"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/NIDJEL/vless-vpn/internal/host"
+	"github.com/NIDJEL/vless-vpn/internal/platform"
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	helper := flag.Bool("core-helper", false, "run the portable core helper")
+	pipe := flag.String("pipe", "", "core helper control pipe")
+	cleanup := flag.Bool("cleanup", false, "restore per-user settings before uninstall")
+	uninstallService := flag.Bool("uninstall-service", false, "stop and remove the Windows service")
+	_ = flag.Bool("autostart", false, "started automatically with Windows")
+	flag.Parse()
+	if *uninstallService {
+		if err := host.RemoveService(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *cleanup {
+		if configDirectory, err := os.UserConfigDir(); err == nil {
+			_ = platform.NewProxyManager(filepath.Join(configDirectory, "Vless VPN")).Restore()
+		}
+		_ = platform.SetLaunchAtLogin(false)
+		return
+	}
+	if *helper {
+		if err := host.RunHelper(*pipe); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	app, err := NewApp()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	err = wails.Run(&options.App{
+		Title: "Vless VPN", Width: 980, Height: 720,
+		MinWidth: 760, MinHeight: 580,
+		AssetServer:      &assetserver.Options{Assets: assets},
+		BackgroundColour: &options.RGBA{R: 245, G: 247, B: 251, A: 1},
+		OnStartup:        app.startup, OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose,
+		Bind: []any{app},
+		Windows: &windows.Options{
+			WebviewIsTransparent: false, WindowIsTranslucent: false,
+			Theme: windows.Light, WebviewUserDataPath: "",
+		},
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

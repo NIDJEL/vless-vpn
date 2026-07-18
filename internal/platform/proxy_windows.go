@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -16,6 +17,21 @@ import (
 )
 
 const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
+
+var defaultProxyBypassRules = []string{
+	"<local>", "localhost", "127.*", "[::1]",
+	"10.*", "192.168.*", "169.254.*",
+	"172.16.*", "172.17.*", "172.18.*", "172.19.*", "172.2*", "172.30.*", "172.31.*",
+	// Russian sites use the user's direct connection and therefore their
+	// regular Russian public IP. xn--p1ai is the ASCII form of .рф.
+	"*.ru", "*.xn--p1ai",
+	"vk.com", "*.vk.com", "userapi.com", "*.userapi.com",
+	"vkuseraudio.net", "*.vkuseraudio.net", "vkuserlive.net", "*.vkuserlive.net", "vk-cdn.net", "*.vk-cdn.net",
+	"yandex.com", "*.yandex.com", "yandex.net", "*.yandex.net", "yastatic.net", "*.yastatic.net",
+	"mycdn.me", "*.mycdn.me", "2gis.com", "*.2gis.com",
+	"avito.st", "*.avito.st", "avcdn.net", "*.avcdn.net",
+	"ozonusercontent.com", "*.ozonusercontent.com", "wbstatic.net", "*.wbstatic.net",
+}
 
 var (
 	wininet                = windows.NewLazySystemDLL("wininet.dll")
@@ -69,11 +85,35 @@ func (p *ProxyManager) Enable(port uint16) error {
 	if err := key.SetStringValue("ProxyServer", applied); err != nil {
 		return err
 	}
-	if err := key.SetStringValue("ProxyOverride", "<local>;localhost;127.*;10.*;192.168.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2*;172.30.*;172.31.*"); err != nil {
+	if err := key.SetStringValue("ProxyOverride", buildProxyOverride(override)); err != nil {
 		return err
 	}
 	refreshInternetSettings()
 	return nil
+}
+
+func buildProxyOverride(existing string) string {
+	rules := make([]string, 0, len(defaultProxyBypassRules)+8)
+	seen := make(map[string]struct{}, len(defaultProxyBypassRules)+8)
+	add := func(rule string) {
+		rule = strings.TrimSpace(rule)
+		if rule == "" {
+			return
+		}
+		key := strings.ToLower(rule)
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		rules = append(rules, rule)
+	}
+	for _, rule := range strings.Split(existing, ";") {
+		add(rule)
+	}
+	for _, rule := range defaultProxyBypassRules {
+		add(rule)
+	}
+	return strings.Join(rules, ";")
 }
 
 func (p *ProxyManager) Restore() error {

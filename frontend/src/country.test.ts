@@ -3,8 +3,8 @@ import { profileCountryCode, profileDisplayName, profileFlag } from "./country";
 
 describe("profile country flag", () => {
   it("keeps a flag supplied by a subscription", () => {
-    expect(profileFlag({ name: "🇫🇷 Paris Reality", server: "45.155.54.157" })).toBe("🇫🇷");
-    expect(profileCountryCode({ name: "🇫🇷 Paris Reality", server: "45.155.54.157" })).toBe("FR");
+    expect(profileFlag({ name: "🇫🇷 Paris Reality", server: "198.51.100.42" })).toBe("🇫🇷");
+    expect(profileCountryCode({ name: "🇫🇷 Paris Reality", server: "198.51.100.42" })).toBe("FR");
   });
 
   it("recognises a city and a country TLD locally", () => {

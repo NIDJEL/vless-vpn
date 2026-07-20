@@ -5,10 +5,11 @@ export type Locale = "ru" | "en";
 export interface ProfileSummary {
   id: string;
   name: string;
+  protocol: "vless" | "socks5";
   server: string;
   port: number;
-  transport: "tcp" | "ws" | "grpc";
-  security: "tls" | "reality";
+  transport: "" | "tcp" | "ws" | "grpc";
+  security: "" | "tls" | "reality";
   sourceId?: string;
   latencyMs?: number;
   latencyStatus?: string;
@@ -16,6 +17,8 @@ export interface ProfileSummary {
 
 export interface Profile extends ProfileSummary {
   userId: string;
+  username?: string;
+  password?: string;
   flow?: string;
   sni?: string;
   alpn?: string[];

@@ -64,6 +64,29 @@ func TestBuildConfigAllowsRealityGRPCWithoutServiceName(t *testing.T) {
 	}
 }
 
+func TestBuildConfigSOCKS5(t *testing.T) {
+	profile := model.Profile{
+		ID: "socks-profile", Name: "SOCKS5 test", Protocol: model.ProtocolSOCKS5,
+		Server: "203.0.113.25", Port: 1080, Username: "test-user", Password: "test-password",
+	}
+	data, err := BuildConfig(baseOptions(profile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Outbounds) == 0 || config.Outbounds[0]["type"] != "socks" || config.Outbounds[0]["version"] != "5" {
+		t.Fatalf("unexpected SOCKS5 outbound: %#v", config.Outbounds)
+	}
+	if _, _, err := ParseConfig(data, t.TempDir()); err != nil {
+		t.Fatalf("sing-box rejected SOCKS5 config: %v", err)
+	}
+}
+
 func TestProxyConfigRequiresPort(t *testing.T) {
 	options := baseOptions(profileFor(model.TransportTCP, model.SecurityTLS))
 	options.ProxyPort = 0

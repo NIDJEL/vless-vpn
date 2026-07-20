@@ -23,6 +23,7 @@ var assets embed.FS
 func main() {
 	helper := flag.Bool("core-helper", false, "run the portable core helper")
 	pipe := flag.String("pipe", "", "core helper control pipe")
+	parentPID := flag.Uint("parent-pid", 0, "parent GUI process ID")
 	cleanup := flag.Bool("cleanup", false, "restore per-user settings before uninstall")
 	uninstallService := flag.Bool("uninstall-service", false, "stop and remove the Windows service")
 	_ = flag.Bool("autostart", false, "started automatically with Windows")
@@ -42,17 +43,27 @@ func main() {
 		return
 	}
 	if *helper {
-		if err := host.RunHelper(*pipe); err != nil {
+		if err := host.RunHelper(*pipe, uint32(*parentPID)); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
 	}
+	singleInstance, secondary, err := platform.AcquireSingleInstance("VlessVPN")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if secondary {
+		return
+	}
+	defer singleInstance.Close()
 	app, err := NewApp()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	app.singleInstance = singleInstance
 	err = wails.Run(&options.App{
 		Title: "Vless VPN", Width: 500, Height: 760, DisableResize: true,
 		MinWidth: 500, MinHeight: 760, MaxWidth: 500, MaxHeight: 760,

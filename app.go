@@ -19,25 +19,27 @@ import (
 	"github.com/NIDJEL/vless-vpn/internal/ipc"
 	"github.com/NIDJEL/vless-vpn/internal/model"
 	"github.com/NIDJEL/vless-vpn/internal/platform"
+	"github.com/NIDJEL/vless-vpn/internal/socks5"
 	"github.com/NIDJEL/vless-vpn/internal/storage"
 	"github.com/NIDJEL/vless-vpn/internal/subscription"
 	"github.com/NIDJEL/vless-vpn/internal/vless"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const appVersion = "1.0.0"
+const appVersion = "1.0.1"
 
 type App struct {
-	ctx           context.Context
-	store         *storage.Store
-	core          *coreclient.Manager
-	proxy         *platform.ProxyManager
-	subscriptions *subscription.Client
-	logs          *diagnostics.Logger
-	refreshMu     sync.Mutex
-	refreshing    map[string]bool
-	exiting       atomic.Bool
-	tray          *platform.Tray
+	ctx            context.Context
+	store          *storage.Store
+	core           *coreclient.Manager
+	proxy          *platform.ProxyManager
+	subscriptions  *subscription.Client
+	logs           *diagnostics.Logger
+	refreshMu      sync.Mutex
+	refreshing     map[string]bool
+	exiting        atomic.Bool
+	tray           *platform.Tray
+	singleInstance *platform.SingleInstance
 }
 
 type BootstrapData struct {
@@ -98,6 +100,9 @@ func NewApp() (*App, error) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.singleInstance != nil {
+		a.singleInstance.Watch(a.ShowWindow)
+	}
 	a.logs.Add("info", "Vless VPN started")
 	a.tray = platform.NewTray(platform.TrayCallbacks{
 		Open:   a.ShowWindow,
@@ -207,6 +212,25 @@ func (a *App) ImportLinks(content string) (ImportResult, error) {
 	return result, nil
 }
 
+func (a *App) importSOCKS5(content string) (model.ProfileSummary, error) {
+	profile, err := socks5.Parse(content)
+	if err != nil {
+		return model.ProfileSummary{}, err
+	}
+	identity := vless.Identity(profile)
+	for _, existing := range a.store.Profiles() {
+		if vless.Identity(existing) == identity {
+			return model.ProfileSummary{}, errors.New("this SOCKS5 proxy is already imported")
+		}
+	}
+	saved, err := a.store.SaveProfile(profile)
+	if err != nil {
+		return model.ProfileSummary{}, err
+	}
+	a.logs.Add("info", "Imported SOCKS5 profile: "+saved.Name)
+	return saved.Summary(), nil
+}
+
 func (a *App) ImportClipboard() (ClipboardImportResult, error) {
 	if a.ctx == nil {
 		return ClipboardImportResult{}, errors.New("application is not ready")
@@ -230,7 +254,11 @@ func (a *App) importContent(content string) (ClipboardImportResult, error) {
 	}
 	parsed, err := url.Parse(content)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return ClipboardImportResult{}, errors.New("clipboard must contain a vless:// link or an http(s) subscription URL")
+		profile, proxyErr := a.importSOCKS5(content)
+		if proxyErr != nil {
+			return ClipboardImportResult{}, errors.New("clipboard must contain vless://, a subscription URL, or SOCKS5 as host:port:user:password")
+		}
+		return ClipboardImportResult{Kind: "profiles", Imported: []model.ProfileSummary{profile}}, nil
 	}
 
 	var item model.Subscription

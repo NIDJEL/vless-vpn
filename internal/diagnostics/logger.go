@@ -10,9 +10,11 @@ import (
 )
 
 var (
-	vlessURLPattern = regexp.MustCompile(`(?i)vless://[^\s]+`)
-	uuidPattern     = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
-	tokenPattern    = regexp.MustCompile(`(?i)(token|key|secret|uuid|authorization)=([^&\s]+)`)
+	vlessURLPattern  = regexp.MustCompile(`(?i)vless://[^\s]+`)
+	socksURLPattern  = regexp.MustCompile(`(?i)socks5?://[^\s]+`)
+	socksLinePattern = regexp.MustCompile(`(?i)\b((?:\d{1,3}\.){3}\d{1,3}:\d{1,5}):[^:\s]+:[^\s]+`)
+	uuidPattern      = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	tokenPattern     = regexp.MustCompile(`(?i)(token|key|secret|uuid|authorization|username|password|pass)=([^&\s]+)`)
 )
 
 type Logger struct {
@@ -56,6 +58,8 @@ func (l *Logger) Clear() {
 
 func Sanitize(value string) string {
 	value = vlessURLPattern.ReplaceAllString(value, "vless://[redacted]")
+	value = socksURLPattern.ReplaceAllString(value, "socks5://[redacted]")
+	value = socksLinePattern.ReplaceAllString(value, "$1:[redacted]")
 	value = uuidPattern.ReplaceAllString(value, "[uuid]")
 	value = tokenPattern.ReplaceAllString(value, "$1=[redacted]")
 	return value

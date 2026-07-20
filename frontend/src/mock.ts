@@ -23,18 +23,18 @@ let settings: Settings = {
 };
 let profiles: Profile[] = [
   {
-    id: "demo-reality", name: "🇩🇪 Frankfurt · Reality", server: "de.example.net", port: 443,
+    id: "demo-reality", name: "🇩🇪 Frankfurt · Reality", protocol: "vless", server: "de.example.net", port: 443,
     userId: "11111111-1111-4111-8111-111111111111", transport: "tcp", security: "reality",
     flow: "xtls-rprx-vision", sni: "www.microsoft.com", fingerprint: "chrome",
     realityPublicKey: "demo-public-key", realityShortId: "a1b2c3d4",
   },
   {
-    id: "demo-ws", name: "🇳🇱 Amsterdam · WebSocket", server: "nl.example.net", port: 443,
+    id: "demo-ws", name: "🇳🇱 Amsterdam · WebSocket", protocol: "vless", server: "nl.example.net", port: 443,
     userId: "22222222-2222-4222-8222-222222222222", transport: "ws", security: "tls",
     sni: "nl.example.net", host: "nl.example.net", path: "/vless", sourceId: "demo-sub",
   },
   {
-    id: "demo-grpc", name: "🇫🇮 Helsinki · gRPC", server: "fi.example.net", port: 443,
+    id: "demo-grpc", name: "🇫🇮 Helsinki · gRPC", protocol: "vless", server: "fi.example.net", port: 443,
     userId: "33333333-3333-4333-8333-333333333333", transport: "grpc", security: "tls",
     sni: "fi.example.net", serviceName: "vless-grpc", sourceId: "demo-sub",
   },
@@ -47,14 +47,14 @@ let diagnostics: DiagnosticEntry[] = [
 ];
 
 const summary = (profile: Profile): ProfileSummary => ({
-  id: profile.id, name: profile.name, server: profile.server, port: profile.port,
+  id: profile.id, name: profile.name, protocol: profile.protocol, server: profile.server, port: profile.port,
   transport: profile.transport, security: profile.security, sourceId: profile.sourceId,
 });
 const clone = <T,>(value: T): T => structuredClone(value);
 
 export const mockAPI: AppAPI = {
   async Bootstrap(): Promise<BootstrapData> {
-    return clone({ version: "1.0.0-dev", profiles: profiles.map(summary), subscriptions, settings, status });
+    return clone({ version: "1.0.1-dev", profiles: profiles.map(summary), subscriptions, settings, status });
   },
   async ListProfiles() { return clone(profiles.map(summary)); },
   async GetProfile(id) {

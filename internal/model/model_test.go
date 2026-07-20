@@ -29,3 +29,33 @@ func TestSettingsAreMigratedToSystemProxy(t *testing.T) {
 		t.Fatalf("legacy mode was not migrated: %q", settings.Mode)
 	}
 }
+
+func TestSOCKS5ProfileValidationAndSummary(t *testing.T) {
+	profile := Profile{
+		Server: "203.0.113.25", Port: 1080, Protocol: ProtocolSOCKS5,
+		Username: "test-user", Password: "test-password",
+		UserID: "not-a-vless-uuid", Transport: TransportTCP, Security: SecurityTLS,
+	}
+	profile.Normalize()
+	if err := profile.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if profile.UserID != "" || profile.Transport != "" || profile.Security != "" {
+		t.Fatalf("VLESS-only fields were retained: %#v", profile)
+	}
+	summary := profile.Summary()
+	if summary.Protocol != ProtocolSOCKS5 || summary.Name == "" {
+		t.Fatalf("unexpected summary: %#v", summary)
+	}
+}
+
+func TestLegacyProfileDefaultsToVLESS(t *testing.T) {
+	profile := Profile{
+		Server: "example.com", Port: 443, UserID: "24aa6d78-ced7-4661-9b6c-28b2b41152b5",
+		Transport: TransportTCP, Security: SecurityTLS, SNI: "example.com",
+	}
+	profile.Normalize()
+	if profile.Protocol != ProtocolVLESS {
+		t.Fatalf("legacy profile protocol = %q", profile.Protocol)
+	}
+}

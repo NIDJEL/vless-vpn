@@ -22,6 +22,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/mixed"
+	socksprotocol "github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing-box/protocol/vless"
 	singjson "github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service/filemanager"
@@ -87,39 +88,52 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 		"listen_port": options.ProxyPort,
 	}
 
-	outbound := map[string]any{
-		"type": "vless", "tag": "proxy", "server": options.Profile.Server,
-		"server_port": options.Profile.Port, "uuid": options.Profile.UserID,
-		"domain_resolver": "bootstrap",
-	}
-	if options.Profile.Flow != "" {
-		outbound["flow"] = options.Profile.Flow
-	}
-	tlsOptions := map[string]any{
-		"enabled": true, "server_name": options.Profile.SNI,
-		"insecure": options.Profile.AllowInsecure,
-		"utls":     map[string]any{"enabled": true, "fingerprint": options.Profile.Fingerprint},
-	}
-	if len(options.Profile.ALPN) > 0 {
-		tlsOptions["alpn"] = options.Profile.ALPN
-	}
-	if options.Profile.Security == model.SecurityReality {
-		tlsOptions["reality"] = map[string]any{
-			"enabled": true, "public_key": options.Profile.RealityPublicKey,
-			"short_id": options.Profile.RealityShortID,
+	var proxyOutbound map[string]any
+	if options.Profile.Protocol == model.ProtocolSOCKS5 {
+		proxyOutbound = map[string]any{
+			"type": "socks", "tag": "proxy", "server": options.Profile.Server,
+			"server_port": options.Profile.Port, "version": "5",
+			"domain_resolver": "bootstrap",
 		}
-	}
-	outbound["tls"] = tlsOptions
-	switch options.Profile.Transport {
-	case model.TransportTCP:
-	case model.TransportWebSocket:
-		transport := map[string]any{"type": "ws", "path": options.Profile.Path}
-		if options.Profile.Host != "" {
-			transport["headers"] = map[string]string{"Host": options.Profile.Host}
+		if options.Profile.Username != "" {
+			proxyOutbound["username"] = options.Profile.Username
+			proxyOutbound["password"] = options.Profile.Password
 		}
-		outbound["transport"] = transport
-	case model.TransportGRPC:
-		outbound["transport"] = map[string]any{"type": "grpc", "service_name": options.Profile.ServiceName}
+	} else {
+		proxyOutbound = map[string]any{
+			"type": "vless", "tag": "proxy", "server": options.Profile.Server,
+			"server_port": options.Profile.Port, "uuid": options.Profile.UserID,
+			"domain_resolver": "bootstrap",
+		}
+		if options.Profile.Flow != "" {
+			proxyOutbound["flow"] = options.Profile.Flow
+		}
+		tlsOptions := map[string]any{
+			"enabled": true, "server_name": options.Profile.SNI,
+			"insecure": options.Profile.AllowInsecure,
+			"utls":     map[string]any{"enabled": true, "fingerprint": options.Profile.Fingerprint},
+		}
+		if len(options.Profile.ALPN) > 0 {
+			tlsOptions["alpn"] = options.Profile.ALPN
+		}
+		if options.Profile.Security == model.SecurityReality {
+			tlsOptions["reality"] = map[string]any{
+				"enabled": true, "public_key": options.Profile.RealityPublicKey,
+				"short_id": options.Profile.RealityShortID,
+			}
+		}
+		proxyOutbound["tls"] = tlsOptions
+		switch options.Profile.Transport {
+		case model.TransportTCP:
+		case model.TransportWebSocket:
+			transport := map[string]any{"type": "ws", "path": options.Profile.Path}
+			if options.Profile.Host != "" {
+				transport["headers"] = map[string]string{"Host": options.Profile.Host}
+			}
+			proxyOutbound["transport"] = transport
+		case model.TransportGRPC:
+			proxyOutbound["transport"] = map[string]any{"type": "grpc", "service_name": options.Profile.ServiceName}
+		}
 	}
 
 	bootstrap := map[string]any{"type": "local", "tag": "bootstrap", "prefer_go": true}
@@ -143,7 +157,7 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 			"final": "remote", "strategy": "prefer_ipv4", "independent_cache": true,
 		},
 		"inbounds":  []any{inbound},
-		"outbounds": []any{outbound, map[string]any{"type": "direct", "tag": "direct"}},
+		"outbounds": []any{proxyOutbound, map[string]any{"type": "direct", "tag": "direct"}},
 		"route": map[string]any{
 			"rules": routeRules, "final": "proxy", "auto_detect_interface": true,
 			"default_domain_resolver": map[string]any{"server": "bootstrap", "strategy": "prefer_ipv4"},
@@ -181,6 +195,7 @@ func minimalContext(ctx context.Context) context.Context {
 
 	outboundRegistry := outbound.NewRegistry()
 	direct.RegisterOutbound(outboundRegistry)
+	socksprotocol.RegisterOutbound(outboundRegistry)
 	vless.RegisterOutbound(outboundRegistry)
 
 	dnsRegistry := dns.NewTransportRegistry()

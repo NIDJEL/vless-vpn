@@ -65,6 +65,20 @@ func (e *Engine) Start(options StartOptions) error {
 		e.setErrorLocked(fmt.Errorf("start sing-box: %w", err))
 		return err
 	}
+	verificationCtx, verificationCancel := context.WithTimeout(context.Background(), 7*time.Second)
+	verificationErr := probeThroughTunnel(verificationCtx, options)
+	verificationCancel()
+	if verificationErr != nil {
+		_ = instance.Close()
+		cancel()
+		if options.Profile.Protocol == model.ProtocolSOCKS5 {
+			verificationErr = fmt.Errorf("SOCKS5 proxy check failed: %w", verificationErr)
+		} else {
+			verificationErr = fmt.Errorf("connection check failed: %w", verificationErr)
+		}
+		e.setErrorLocked(verificationErr)
+		return verificationErr
+	}
 	e.instance = instance
 	e.cancel = cancel
 	e.controllerPort = options.ControllerPort
@@ -118,14 +132,14 @@ func (e *Engine) Stop() error {
 }
 
 func (e *Engine) monitorHealth(ctx context.Context, options StartOptions) {
-	timer := time.NewTimer(8 * time.Second)
+	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return
 	case <-timer.C:
 	}
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	failures := 0
 	for {
@@ -135,7 +149,7 @@ func (e *Engine) monitorHealth(ctx context.Context, options StartOptions) {
 			e.recordHealth(true, nil)
 		} else if !errors.Is(err, context.Canceled) {
 			failures++
-			if failures >= 3 {
+			if failures >= 1 {
 				e.recordHealth(false, err)
 			}
 		}
@@ -154,6 +168,7 @@ func probeThroughTunnel(ctx context.Context, options StartOptions) error {
 			Scheme: "http", Host: net.JoinHostPort("127.0.0.1", fmt.Sprint(options.ProxyPort)),
 		}),
 	}
+	defer transport.CloseIdleConnections()
 	client := &http.Client{
 		Timeout: 5 * time.Second, Transport: transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },

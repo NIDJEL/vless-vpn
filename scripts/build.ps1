@@ -6,6 +6,12 @@ param(
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildTags = "with_utls with_grpc with_clash_api"
+$wailsConfig = Get-Content -LiteralPath (Join-Path $projectRoot "wails.json") -Raw | ConvertFrom-Json
+$artifactVersion = $wailsConfig.info.productVersion
+if ($artifactVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "wails.json contains an invalid product version"
+}
+$executableName = "VlessVPN-v$artifactVersion.exe"
 $wailsCommand = Get-Command wails.exe -ErrorAction SilentlyContinue
 if (-not $wailsCommand) {
     $fallback = Join-Path (go env GOPATH) "bin\wails.exe"
@@ -45,7 +51,9 @@ try {
             $nsis = Get-Item -LiteralPath $nsisFallback
         }
     }
-    $buildArguments = @("build", "-clean", "-trimpath", "-webview2", "embed", "-tags", $buildTags, "-o", "VlessVPN.exe")
+    # Do not clean or overwrite VlessVPN.exe: it may be the active VPN that
+    # keeps the current network session alive while a new version is built.
+    $buildArguments = @("build", "-trimpath", "-webview2", "embed", "-tags", $buildTags, "-o", $executableName)
     if ($nsis) {
         $buildArguments += "-nsis"
     }
@@ -53,6 +61,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Application build failed" }
     if (-not $nsis) {
         Write-Warning "NSIS was not found; portable archive was built without the installer."
+    } else {
+        $generatedInstaller = Join-Path $projectRoot "build\bin\VlessVPN-Setup-x64.exe"
+        $versionedInstaller = Join-Path $projectRoot "build\bin\VlessVPN-Setup-v$artifactVersion-x64.exe"
+        Copy-Item -LiteralPath $generatedInstaller -Destination $versionedInstaller -Force
     }
 
     $binDirectory = Join-Path $projectRoot "build\bin"
@@ -65,13 +77,13 @@ try {
         Remove-Item -LiteralPath $packageDirectory -Recurse -Force
     }
     New-Item -ItemType Directory -Path (Join-Path $packageDirectory "LICENSES") -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $binDirectory "VlessVPN.exe") -Destination $packageDirectory
+    Copy-Item -LiteralPath (Join-Path $binDirectory $executableName) -Destination (Join-Path $packageDirectory "VlessVPN.exe")
     Copy-Item -LiteralPath (Join-Path $projectRoot "build\portable-README.txt") -Destination (Join-Path $packageDirectory "README.txt")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\THIRD_PARTY_NOTICES.md") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\GPL-3.0.txt") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\sing-box-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
 
-    $portableArchive = Join-Path $binDirectory "VlessVPN-portable-x64.zip"
+    $portableArchive = Join-Path $binDirectory "VlessVPN-portable-v$artifactVersion-x64.zip"
     if (Test-Path -LiteralPath $portableArchive) {
         Remove-Item -LiteralPath $portableArchive -Force
     }

@@ -263,6 +263,9 @@ func (s *Store) load() error {
 	if data.Version != dataVersion {
 		return fmt.Errorf("unsupported data version %d", data.Version)
 	}
+	for i := range data.Profiles {
+		data.Profiles[i].Normalize()
+	}
 	data.Settings.Normalize()
 	s.data = data
 	return nil

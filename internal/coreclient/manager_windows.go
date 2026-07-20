@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -64,7 +65,7 @@ func (m *Manager) startHelperLocked(ctx context.Context) error {
 		return err
 	}
 	pipe := `\\.\pipe\VlessVpn-` + strings.ReplaceAll(model.NewID(), "-", "")
-	args := []string{"--core-helper", "--pipe", pipe}
+	args := []string{"--core-helper", "--pipe", pipe, "--parent-pid", strconv.Itoa(os.Getpid())}
 	command := exec.Command(executable, args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := command.Start(); err != nil {

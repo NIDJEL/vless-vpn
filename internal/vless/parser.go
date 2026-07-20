@@ -59,7 +59,8 @@ func ParseURI(raw string) (model.Profile, error) {
 	}
 	name, _ := url.PathUnescape(u.Fragment)
 	profile := model.Profile{
-		ID: model.NewID(), Name: name, Server: strings.Trim(host, "[]"), Port: uint16(port64),
+		ID: model.NewID(), Name: name, Protocol: model.ProtocolVLESS,
+		Server: strings.Trim(host, "[]"), Port: uint16(port64),
 		UserID: u.User.Username(), Transport: transport, Security: security,
 		Flow: query.Get("flow"), SNI: first(query, "sni", "serverName"),
 		ALPN: splitList(query.Get("alpn")), Fingerprint: first(query, "fp", "fingerprint"),
@@ -105,8 +106,17 @@ func ParseMany(content string) ([]model.Profile, []error) {
 }
 
 func Identity(p model.Profile) string {
+	p.Normalize()
+	if p.Protocol == model.ProtocolSOCKS5 {
+		canonical := strings.Join([]string{
+			p.Protocol, strings.ToLower(p.Server), strconv.Itoa(int(p.Port)),
+			p.Username, p.Password,
+		}, "\x00")
+		digest := sha256.Sum256([]byte(canonical))
+		return hex.EncodeToString(digest[:])
+	}
 	canonical := strings.Join([]string{
-		strings.ToLower(p.Server), strconv.Itoa(int(p.Port)), strings.ToLower(p.UserID),
+		p.Protocol, strings.ToLower(p.Server), strconv.Itoa(int(p.Port)), strings.ToLower(p.UserID),
 		p.Transport, p.Security, p.Flow, p.SNI, p.RealityPublicKey, p.RealityShortID,
 		p.Host, p.Path, p.ServiceName, strings.Join(p.ALPN, ","), p.Fingerprint,
 		strconv.FormatBool(p.AllowInsecure),

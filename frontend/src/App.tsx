@@ -20,7 +20,7 @@ const emptyStats = { uploadRate: 0, downloadRate: 0, uploadTotal: 0, downloadTot
 const emptyStatus: ConnectionStatus = { state: "stopped", stats: emptyStats };
 
 const newProfile = (): Profile => ({
-  id: "", name: "", server: "", port: 443, userId: "", transport: "tcp",
+  id: "", name: "", protocol: "vless", server: "", port: 443, userId: "", username: "", password: "", transport: "tcp",
   security: "reality", flow: "xtls-rprx-vision", sni: "", fingerprint: "chrome",
   realityPublicKey: "", realityShortId: "", path: "/", host: "", serviceName: "",
 });
@@ -75,7 +75,14 @@ function App() {
     try {
       setStatus(running ? await api().Disconnect() : await api().Connect(selectedId, "system_proxy"));
       await reload();
-    } catch (error) { showError(error); } finally { setBusy(false); }
+    } catch (error) {
+      const failedProfile = profiles.find((profile) => profile.id === selectedId);
+      setNotice({
+        kind: "error",
+        text: failedProfile?.protocol === "socks5" ? t("socks5Unavailable") : t("connectionUnavailable"),
+      });
+      try { setStatus(await api().GetStatus()); } catch { /* keep the friendly connection error */ }
+    } finally { setBusy(false); }
   }
 
   async function importFromClipboard() {
@@ -184,7 +191,7 @@ function App() {
               </div>
               <label className="server-select"><span>{t("currentServer")}</span><select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} disabled={running || changing}>
                 <option value="">{t("noProfile")}</option>
-                {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profileCountryCode(profile) ?? "•"} · {profileDisplayName(profile.name)}</option>)}
+                {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profileCountryCode(profile) ?? "•"} · {profile.protocol === "socks5" ? "SOCKS5 · " : ""}{profileDisplayName(profile.name)}</option>)}
               </select></label>
               <button className={`connect-button ${running ? "disconnect" : ""}`} onClick={toggleConnection} disabled={busy || changing || (!running && !selectedId)}>{changing ? t("connecting") : running ? t("disconnect") : t("connect")}</button>
               <button className="clipboard-button" onClick={importFromClipboard} disabled={busy}><span>＋</span>{t("clipboardAdd")}</button>
@@ -240,18 +247,19 @@ function EmptyState({ text, action, onAction }: { text: string; action: string; 
 function CountryFlag({ profile }: { profile?: Pick<ProfileSummary, "name" | "server"> }) { const code = profile ? profileCountryCode(profile) : undefined; return code ? <span className={`fi fi-${code.toLowerCase()}`} role="img" aria-label={code} /> : <span aria-label="Unknown country">🌐</span>; }
 
 function ProfileRow({ profile, active, selected, latency, t, onSelect, onEdit, onDelete, onPing }: { profile: ProfileSummary; active: boolean; selected: boolean; latency?: LatencyResult; t: ReturnType<typeof translator>; onSelect: () => void; onEdit: () => void; onDelete: () => void; onPing: () => void }) {
-  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
+  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.protocol === "socks5" ? "SOCKS5 · " : ""}{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
 }
 
 function ProfileForm({ profile, onChange, t }: { profile: Profile; onChange: (value: Profile) => void; t: ReturnType<typeof translator> }) {
   const update = <K extends keyof Profile>(key: K, value: Profile[K]) => onChange({ ...profile, [key]: value });
-  return <div className="form-grid"><Field label={t("profileName")} value={profile.name} onChange={(value) => update("name", value)} /><Field label={t("server")} value={profile.server} onChange={(value) => update("server", value)} /><Field label={t("port")} value={String(profile.port)} type="number" onChange={(value) => update("port", Number(value))} /><Field label={t("uuid")} value={profile.userId} onChange={(value) => update("userId", value)} wide />
+  return <div className="form-grid"><SelectField label={t("protocol")} value={profile.protocol} options={["vless", "socks5"]} onChange={(value) => update("protocol", value as Profile["protocol"])} /><Field label={t("profileName")} value={profile.name} onChange={(value) => update("name", value)} /><Field label={t("server")} value={profile.server} onChange={(value) => update("server", value)} /><Field label={t("port")} value={String(profile.port)} type="number" onChange={(value) => update("port", Number(value))} />
+    {profile.protocol === "socks5" ? <><Field label={t("username")} value={profile.username ?? ""} onChange={(value) => update("username", value)} wide /><Field label={t("password")} value={profile.password ?? ""} type="password" onChange={(value) => update("password", value)} wide /></> : <><Field label={t("uuid")} value={profile.userId} onChange={(value) => update("userId", value)} wide />
     <SelectField label={t("transport")} value={profile.transport} options={["tcp", "ws", "grpc"]} onChange={(value) => update("transport", value as Profile["transport"])} /><SelectField label={t("security")} value={profile.security} options={["reality", "tls"]} onChange={(value) => update("security", value as Profile["security"])} /><Field label={t("sni")} value={profile.sni ?? ""} onChange={(value) => update("sni", value)} /><Field label={t("fingerprint")} value={profile.fingerprint ?? "chrome"} onChange={(value) => update("fingerprint", value)} />
     {profile.security === "reality" && <><Field label={t("publicKey")} value={profile.realityPublicKey ?? ""} onChange={(value) => update("realityPublicKey", value)} wide /><Field label={t("shortId")} value={profile.realityShortId ?? ""} onChange={(value) => update("realityShortId", value)} /><Field label={t("flow")} value={profile.flow ?? ""} onChange={(value) => update("flow", value)} /></>}
     {profile.transport === "ws" && <><Field label={t("host")} value={profile.host ?? ""} onChange={(value) => update("host", value)} /><Field label={t("path")} value={profile.path ?? "/"} onChange={(value) => update("path", value)} /></>}
     {profile.transport === "grpc" && <Field label={t("serviceName")} value={profile.serviceName ?? ""} onChange={(value) => update("serviceName", value)} wide />}
     <Field label={t("alpn")} value={(profile.alpn ?? []).join(", ")} onChange={(value) => update("alpn", value.split(",").map((item) => item.trim()).filter(Boolean))} wide />
-    <label className="check-field wide"><input type="checkbox" checked={profile.allowInsecure ?? false} onChange={(event) => update("allowInsecure", event.target.checked)} /><span>{t("allowInsecure")}</span></label>
+    <label className="check-field wide"><input type="checkbox" checked={profile.allowInsecure ?? false} onChange={(event) => update("allowInsecure", event.target.checked)} /><span>{t("allowInsecure")}</span></label></>}
   </div>;
 }
 

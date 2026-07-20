@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -63,5 +66,45 @@ func TestMeasureTCPConnectLatency(t *testing.T) {
 func TestMeasureTCPConnectLatencyRejectsMissingAttempts(t *testing.T) {
 	if _, err := measureTCPConnectLatency(context.Background(), "127.0.0.1:1", 0); err == nil {
 		t.Fatal("expected invalid attempts error")
+	}
+}
+
+func TestProbeThroughTunnelRequiresSuccessfulResponse(t *testing.T) {
+	tests := []struct {
+		name       string
+		statusCode int
+		wantError  bool
+	}{
+		{name: "working proxy", statusCode: http.StatusNoContent},
+		{name: "broken proxy", statusCode: http.StatusBadGateway, wantError: true},
+	}
+	for _, item := range tests {
+		t.Run(item.name, func(t *testing.T) {
+			proxy := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+				response.WriteHeader(item.statusCode)
+			}))
+			defer proxy.Close()
+			_, portText, err := net.SplitHostPort(proxy.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			port, err := strconv.ParseUint(portText, 10, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := StartOptions{
+				ProxyPort: uint16(port),
+				Settings:  model.Settings{LatencyTestURL: "http://probe.invalid/generate_204"},
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			err = probeThroughTunnel(ctx, options)
+			if item.wantError && err == nil {
+				t.Fatal("broken proxy was accepted")
+			}
+			if !item.wantError && err != nil {
+				t.Fatalf("working proxy was rejected: %v", err)
+			}
+		})
 	}
 }

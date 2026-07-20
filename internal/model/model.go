@@ -15,6 +15,9 @@ const (
 	ModeTUN         = "tun"
 	ModeSystemProxy = "system_proxy"
 
+	ProtocolVLESS  = "vless"
+	ProtocolSOCKS5 = "socks5"
+
 	TransportTCP       = "tcp"
 	TransportWebSocket = "ws"
 	TransportGRPC      = "grpc"
@@ -36,9 +39,12 @@ const (
 type Profile struct {
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
+	Protocol         string    `json:"protocol"`
 	Server           string    `json:"server"`
 	Port             uint16    `json:"port"`
 	UserID           string    `json:"userId"`
+	Username         string    `json:"username,omitempty"`
+	Password         string    `json:"password,omitempty"`
 	Transport        string    `json:"transport"`
 	Security         string    `json:"security"`
 	Flow             string    `json:"flow,omitempty"`
@@ -60,6 +66,7 @@ type Profile struct {
 type ProfileSummary struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`
+	Protocol      string `json:"protocol"`
 	Server        string `json:"server"`
 	Port          uint16 `json:"port"`
 	Transport     string `json:"transport"`
@@ -71,15 +78,20 @@ type ProfileSummary struct {
 
 func (p Profile) Summary() ProfileSummary {
 	return ProfileSummary{
-		ID: p.ID, Name: p.Name, Server: p.Server, Port: p.Port,
+		ID: p.ID, Name: p.Name, Protocol: p.Protocol, Server: p.Server, Port: p.Port,
 		Transport: p.Transport, Security: p.Security, SourceID: p.SourceID,
 	}
 }
 
 func (p *Profile) Normalize() {
 	p.Name = strings.TrimSpace(p.Name)
+	p.Protocol = strings.ToLower(strings.TrimSpace(p.Protocol))
+	if p.Protocol == "" {
+		p.Protocol = ProtocolVLESS
+	}
 	p.Server = strings.Trim(strings.TrimSpace(p.Server), "[]")
 	p.UserID = strings.ToLower(strings.TrimSpace(p.UserID))
+	p.Username = strings.TrimSpace(p.Username)
 	p.Transport = strings.ToLower(strings.TrimSpace(p.Transport))
 	p.Security = strings.ToLower(strings.TrimSpace(p.Security))
 	p.Flow = strings.TrimSpace(p.Flow)
@@ -90,19 +102,37 @@ func (p *Profile) Normalize() {
 	p.Host = strings.TrimSpace(p.Host)
 	p.Path = strings.TrimSpace(p.Path)
 	p.ServiceName = strings.TrimSpace(p.ServiceName)
-	if p.Transport == "websocket" {
-		p.Transport = TransportWebSocket
+	if p.Protocol == ProtocolSOCKS5 {
+		p.UserID = ""
+		p.Transport = ""
+		p.Security = ""
+		p.Flow = ""
+		p.SNI = ""
+		p.ALPN = nil
+		p.Fingerprint = ""
+		p.AllowInsecure = false
+		p.RealityPublicKey = ""
+		p.RealityShortID = ""
+		p.Host = ""
+		p.Path = ""
+		p.ServiceName = ""
+	} else {
+		p.Username = ""
+		p.Password = ""
+		if p.Transport == "websocket" {
+			p.Transport = TransportWebSocket
+		}
 	}
 	if p.Transport == "gun" {
 		p.Transport = TransportGRPC
 	}
-	if p.Path == "" && p.Transport == TransportWebSocket {
+	if p.Protocol == ProtocolVLESS && p.Path == "" && p.Transport == TransportWebSocket {
 		p.Path = "/"
 	}
-	if p.Fingerprint == "" {
+	if p.Protocol == ProtocolVLESS && p.Fingerprint == "" {
 		p.Fingerprint = "chrome"
 	}
-	if p.Security == SecurityTLS && p.SNI == "" && net.ParseIP(p.Server) == nil {
+	if p.Protocol == ProtocolVLESS && p.Security == SecurityTLS && p.SNI == "" && net.ParseIP(p.Server) == nil {
 		p.SNI = p.Server
 	}
 	if p.ID == "" {
@@ -110,6 +140,9 @@ func (p *Profile) Normalize() {
 	}
 	if p.Name == "" {
 		p.Name = net.JoinHostPort(p.Server, fmt.Sprint(p.Port))
+		if p.Protocol == ProtocolSOCKS5 {
+			p.Name = "SOCKS5 " + p.Name
+		}
 	}
 	now := time.Now().UTC()
 	if p.CreatedAt.IsZero() {
@@ -124,6 +157,16 @@ func (p Profile) Validate() error {
 	}
 	if p.Port == 0 {
 		return errors.New("port must be between 1 and 65535")
+	}
+	switch p.Protocol {
+	case ProtocolSOCKS5:
+		if p.Username == "" && p.Password != "" {
+			return errors.New("SOCKS5 username is required when a password is set")
+		}
+		return nil
+	case ProtocolVLESS:
+	default:
+		return fmt.Errorf("unsupported protocol %q", p.Protocol)
 	}
 	if !validUUID(p.UserID) {
 		return errors.New("invalid VLESS UUID")

@@ -17,6 +17,10 @@ frontend/dist/*
 .idea/
 .vscode/
 *.log
+.env
+.env.*
+!.env.example
+*.local
 
 # Runtime data should never be committed
 vault.dat

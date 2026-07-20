@@ -6,14 +6,14 @@ import (
 )
 
 func TestSanitizeRemovesCredentials(t *testing.T) {
-	input := "connect vless://11111111-1111-4111-8111-111111111111@example.com:443?pbk=public&token=private uuid=22222222-2222-4222-8222-222222222222 secret=value"
+	input := "connect vless://11111111-1111-4111-8111-111111111111@example.com:443?pbk=public&token=private uuid=22222222-2222-4222-8222-222222222222 secret=value socks5://user:password@example.com:1080 203.0.113.25:1080:user:password"
 	got := Sanitize(input)
-	for _, sensitive := range []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "private", "secret=value"} {
+	for _, sensitive := range []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "private", "secret=value", "user:password"} {
 		if strings.Contains(got, sensitive) {
 			t.Fatalf("sanitized output still contains %q: %s", sensitive, got)
 		}
 	}
-	if !strings.Contains(got, "vless://[redacted]") || !strings.Contains(got, "secret=[redacted]") {
+	if !strings.Contains(got, "vless://[redacted]") || !strings.Contains(got, "socks5://[redacted]") || !strings.Contains(got, "203.0.113.25:1080:[redacted]") || !strings.Contains(got, "secret=[redacted]") {
 		t.Fatalf("expected redaction markers, got %s", got)
 	}
 }

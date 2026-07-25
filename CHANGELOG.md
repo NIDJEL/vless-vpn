@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- In-app direct-application picker with a searchable list of visible Windows apps, refresh, and manual `.exe` browsing.
+
 ## [1.1.0] - 2026-07-25
 
 ### Added

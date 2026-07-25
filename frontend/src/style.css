@@ -145,11 +145,37 @@ select { appearance: none; padding-right: 32px; background-image: linear-gradien
 .modal-close { border: 0; color: var(--muted); background: transparent; font-size: 22px; cursor: pointer; }
 .modal-body { padding: 18px; overflow: auto; }
 .modal > footer { display: flex; justify-content: flex-end; gap: 7px; padding: 13px 18px; border-top: 1px solid var(--line); }
+.modal-leading-action { margin-right: auto; }
 .form-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .form-grid .wide { grid-column: auto; }
 .check-field { min-height: 40px; display: flex; align-items: center; gap: 9px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
 .check-field input { width: 15px; height: 15px; margin: 0; accent-color: var(--blue); }
 .check-field span { margin: 0 !important; }
+
+.application-picker-hint { margin-bottom: 13px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.application-picker-toolbar { display: flex; gap: 8px; margin-bottom: 11px; }
+.application-search { min-width: 0; height: 42px; flex: 1; display: flex; align-items: center; gap: 7px; padding: 0 11px; border: 1px solid #dfe5ee; border-radius: 11px; background: var(--surface-soft); }
+.application-search > span { color: #8a96a9; font-size: 19px; line-height: 1; transform: rotate(-15deg); }
+.application-search input { height: 40px; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; }
+.application-refresh { width: 42px; height: 42px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 11px; color: var(--blue); background: var(--surface); font-size: 19px; cursor: pointer; }
+.application-refresh:hover:not(:disabled) { border-color: #cbd8ed; background: var(--blue-soft); }
+.application-refresh span { display: block; }
+.application-refresh.loading span { animation: application-refresh-spin 900ms linear infinite; }
+.application-picker-list { max-height: 365px; overflow: auto; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-soft); scrollbar-width: thin; }
+.application-picker-row { width: 100%; min-height: 76px; display: flex; align-items: center; gap: 10px; padding: 10px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); text-align: left; cursor: pointer; transition: 150ms ease; }
+.application-picker-row:last-child { border-bottom: 0; }
+.application-picker-row:hover:not(:disabled) { background: var(--blue-soft); }
+.application-picker-row:disabled { opacity: .72; cursor: default; }
+.application-picker-icon { width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 11px; color: #fff; background: linear-gradient(145deg, #5a8df7, #356de1); box-shadow: 0 5px 14px rgba(57, 120, 246, .2); font-size: 15px; font-weight: 800; }
+.application-picker-copy { min-width: 0; flex: 1; }
+.application-picker-copy strong, .application-picker-copy span, .application-picker-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.application-picker-copy strong { margin-bottom: 3px; font-size: 11px; }
+.application-picker-copy span { margin-bottom: 4px; color: #5f6b7f; font-size: 9px; }
+.application-picker-copy small { color: #98a2b1; font-size: 8px; }
+.application-add-arrow { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 8px; color: var(--blue); background: var(--blue-soft); font-size: 15px; }
+.application-added { flex: 0 0 auto; padding: 4px 7px; border-radius: 99px; color: var(--green); background: #eaf8f2; font-size: 8px; font-weight: 800; }
+.application-picker-empty { min-height: 150px; display: flex; align-items: center; justify-content: center; gap: 9px; padding: 24px; color: var(--muted); font-size: 10px; text-align: center; }
+.application-loader { width: 16px; height: 16px; border: 2px solid #d6e2f8; border-top-color: var(--blue); border-radius: 50%; animation: application-refresh-spin 700ms linear infinite; }
 
 @media (max-width: 420px) {
   .page { padding-right: 14px; padding-left: 14px; }
@@ -161,4 +187,8 @@ select { appearance: none; padding-right: 32px; background-image: linear-gradien
 @keyframes connected-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(.82); opacity: .72; }
+}
+
+@keyframes application-refresh-spin {
+  to { transform: rotate(360deg); }
 }

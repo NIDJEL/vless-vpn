@@ -8,6 +8,7 @@ import type {
   Profile,
   ProfileSummary,
   RefreshResult,
+  RunningApplication,
   Settings,
   Subscription,
 } from "./types";
@@ -32,6 +33,7 @@ export type AppAPI = {
   TestLatency(ids: string[]): Promise<LatencyResult[]>;
   GetSettings(): Promise<Settings>;
   SaveSettings(settings: Settings): Promise<Settings>;
+  ListRunningApplications(): Promise<RunningApplication[]>;
   SelectDirectApplication(): Promise<string>;
   GetDiagnostics(): Promise<DiagnosticEntry[]>;
   ClearDiagnostics(): Promise<void>;

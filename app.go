@@ -544,6 +544,10 @@ func (a *App) SelectDirectApplication() (string, error) {
 	return filepath.Clean(selected), nil
 }
 
+func (a *App) ListRunningApplications() ([]platform.RunningApplication, error) {
+	return platform.ListRunningApplications()
+}
+
 func (a *App) GetDiagnostics() []model.DiagnosticEntry { return a.logs.Entries() }
 func (a *App) ClearDiagnostics()                       { a.logs.Clear() }
 

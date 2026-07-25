@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -31,6 +32,8 @@ const (
 	StateDegraded = "degraded"
 	StateStopping = "stopping"
 	StateError    = "error"
+
+	maxDirectApps = 128
 )
 
 // Profile is the canonical representation used by imports, storage, UI and
@@ -243,15 +246,16 @@ func (s Subscription) Validate() error {
 }
 
 type Settings struct {
-	Mode           string `json:"mode"`
-	Locale         string `json:"locale"`
-	DoHURL         string `json:"dohUrl"`
-	StrictRoute    bool   `json:"strictRoute"`
-	LaunchAtLogin  bool   `json:"launchAtLogin"`
-	AutoConnect    bool   `json:"autoConnect"`
-	MinimizeToTray bool   `json:"minimizeToTray"`
-	LastProfileID  string `json:"lastProfileId,omitempty"`
-	LatencyTestURL string `json:"latencyTestUrl"`
+	Mode           string   `json:"mode"`
+	Locale         string   `json:"locale"`
+	DoHURL         string   `json:"dohUrl"`
+	StrictRoute    bool     `json:"strictRoute"`
+	DirectApps     []string `json:"directApps"`
+	LaunchAtLogin  bool     `json:"launchAtLogin"`
+	AutoConnect    bool     `json:"autoConnect"`
+	MinimizeToTray bool     `json:"minimizeToTray"`
+	LastProfileID  string   `json:"lastProfileId,omitempty"`
+	LatencyTestURL string   `json:"latencyTestUrl"`
 }
 
 func DefaultSettings() Settings {
@@ -263,9 +267,9 @@ func DefaultSettings() Settings {
 }
 
 func (s *Settings) Normalize() {
-	// v1 is intentionally proxy-only. This also migrates settings written by
-	// older builds that offered the removed TUN mode.
-	s.Mode = ModeSystemProxy
+	if s.Mode != ModeSystemProxy && s.Mode != ModeTUN {
+		s.Mode = ModeSystemProxy
+	}
 	if s.Locale != "ru" && s.Locale != "en" {
 		s.Locale = "ru"
 	}
@@ -275,9 +279,38 @@ func (s *Settings) Normalize() {
 	if s.LatencyTestURL == "" {
 		s.LatencyTestURL = DefaultSettings().LatencyTestURL
 	}
+	seen := make(map[string]struct{}, len(s.DirectApps))
+	directApps := make([]string, 0, len(s.DirectApps))
+	for _, application := range s.DirectApps {
+		application = filepath.Clean(strings.TrimSpace(application))
+		if !filepath.IsAbs(application) || !strings.EqualFold(filepath.Ext(application), ".exe") {
+			continue
+		}
+		key := strings.ToLower(application)
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		directApps = append(directApps, application)
+		if len(directApps) == maxDirectApps {
+			break
+		}
+	}
+	s.DirectApps = directApps
 }
 
 func (s Settings) Validate() error {
+	if s.Mode != ModeSystemProxy && s.Mode != ModeTUN {
+		return fmt.Errorf("unsupported connection mode %q", s.Mode)
+	}
+	if len(s.DirectApps) > maxDirectApps {
+		return fmt.Errorf("no more than %d direct applications are allowed", maxDirectApps)
+	}
+	for _, application := range s.DirectApps {
+		if !filepath.IsAbs(application) || !strings.EqualFold(filepath.Ext(application), ".exe") {
+			return fmt.Errorf("direct application must be an absolute .exe path: %q", application)
+		}
+	}
 	doh, err := url.Parse(s.DoHURL)
 	if err != nil || doh.Scheme != "https" || doh.Hostname() == "" {
 		return errors.New("DoH URL must use https")

@@ -1,5 +1,5 @@
 export type ConnectionState = "stopped" | "starting" | "connected" | "degraded" | "stopping" | "error";
-export type ConnectionMode = "system_proxy";
+export type ConnectionMode = "system_proxy" | "tun";
 export type Locale = "ru" | "en";
 
 export interface ProfileSummary {
@@ -48,6 +48,7 @@ export interface Settings {
   locale: Locale;
   dohUrl: string;
   strictRoute: boolean;
+  directApps: string[];
   launchAtLogin: boolean;
   autoConnect: boolean;
   minimizeToTray: boolean;

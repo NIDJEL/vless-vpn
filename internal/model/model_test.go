@@ -18,15 +18,33 @@ func TestSettingsValidation(t *testing.T) {
 	}
 }
 
-func TestSettingsAreMigratedToSystemProxy(t *testing.T) {
+func TestSettingsNormalizeConnectionModeAndDirectApps(t *testing.T) {
 	settings := DefaultSettings()
 	if settings.Mode != ModeSystemProxy {
 		t.Fatalf("default mode = %q, want system proxy", settings.Mode)
 	}
 	settings.Mode = ModeTUN
+	settings.DirectApps = []string{
+		`C:\Program Files\Browser\browser.exe`,
+		`c:\program files\browser\BROWSER.EXE`,
+		`relative.exe`,
+		`C:\Program Files\Browser\notes.txt`,
+	}
+	settings.Normalize()
+	if settings.Mode != ModeTUN {
+		t.Fatalf("TUN mode was not preserved: %q", settings.Mode)
+	}
+	if len(settings.DirectApps) != 1 || settings.DirectApps[0] != `C:\Program Files\Browser\browser.exe` {
+		t.Fatalf("unexpected direct applications: %#v", settings.DirectApps)
+	}
+	if err := settings.Validate(); err != nil {
+		t.Fatalf("normalised settings are invalid: %v", err)
+	}
+
+	settings.Mode = "unsupported"
 	settings.Normalize()
 	if settings.Mode != ModeSystemProxy {
-		t.Fatalf("legacy mode was not migrated: %q", settings.Mode)
+		t.Fatalf("unsupported mode was not reset: %q", settings.Mode)
 	}
 }
 

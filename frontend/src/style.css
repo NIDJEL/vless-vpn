@@ -119,6 +119,20 @@ select { appearance: none; padding-right: 32px; background-image: linear-gradien
 .locale-switch { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #f5f7fa; }
 .locale-switch button { width: 36px; height: 29px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 10px; font-weight: 800; cursor: pointer; }
 .locale-switch button.active { color: var(--blue); background: #fff; box-shadow: 0 1px 5px rgba(40, 57, 86, .09); }
+.setting-mode select { width: 174px; height: 38px; flex: 0 0 auto; font-size: 10px; }
+.direct-apps-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 24px 2px 10px; }
+.direct-apps-heading h2 { margin-bottom: 4px; font-size: 19px; letter-spacing: -.025em; }
+.direct-apps-heading p { max-width: 300px; margin-bottom: 0; color: var(--muted); font-size: 9px; line-height: 1.45; }
+.direct-apps-card { max-height: 245px; overflow: auto; }
+.direct-apps-empty { margin: 0; padding: 21px 16px; color: var(--muted); font-size: 11px; text-align: center; }
+.direct-app-row { min-height: 62px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.direct-app-row:last-child { border-bottom: 0; }
+.direct-app-row strong, .direct-app-row small { display: block; }
+.direct-app-row strong { margin-bottom: 4px; font-size: 11px; }
+.direct-app-row small { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.direct-app-icon { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 9px; color: var(--blue); background: var(--blue-soft); font-size: 15px; }
+.direct-app-remove { width: 30px; height: 30px; flex: 0 0 auto; border: 0; border-radius: 8px; color: var(--red); background: transparent; font-size: 18px; cursor: pointer; }
+.direct-app-remove:hover:not(:disabled) { background: var(--red-soft); }
 
 .bottom-nav { position: absolute; z-index: 20; right: 14px; bottom: 12px; left: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .96); box-shadow: 0 12px 35px rgba(40, 57, 86, .12); backdrop-filter: blur(12px); }
 .bottom-nav button { min-height: 44px; border: 0; border-radius: 10px; color: var(--muted); background: transparent; font-size: 11px; font-weight: 700; cursor: pointer; }

@@ -367,7 +367,9 @@ func (a *App) connect(ctx context.Context, profileID, mode string) (model.Connec
 		return model.ConnectionStatus{}, os.ErrNotExist
 	}
 	settings := a.store.Settings()
-	settings.Mode = model.ModeSystemProxy
+	if mode != "" {
+		settings.Mode = mode
+	}
 	settings.Normalize()
 	proxyPort, err := core.FreePort()
 	if err != nil {
@@ -393,9 +395,11 @@ func (a *App) connect(ctx context.Context, profileID, mode string) (model.Connec
 		a.logs.Add("error", "Connection failed: "+err.Error())
 		return status, err
 	}
-	if err := a.proxy.Enable(status.ProxyPort); err != nil {
-		_, _ = a.core.Stop(ctx)
-		return model.ConnectionStatus{}, fmt.Errorf("enable system proxy: %w", err)
+	if settings.Mode == model.ModeSystemProxy {
+		if err := a.proxy.Enable(status.ProxyPort); err != nil {
+			_, _ = a.core.Stop(ctx)
+			return model.ConnectionStatus{}, fmt.Errorf("enable system proxy: %w", err)
+		}
 	}
 	settings.LastProfileID = profile.ID
 	if err := a.store.SaveSettings(settings); err != nil {
@@ -515,6 +519,29 @@ func (a *App) SaveSettings(settings model.Settings) (model.Settings, error) {
 		return model.Settings{}, err
 	}
 	return settings, nil
+}
+
+func (a *App) SelectDirectApplication() (string, error) {
+	if a.ctx == nil {
+		return "", errors.New("application is not ready")
+	}
+	selected, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Select application",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Applications (*.exe)", Pattern: "*.exe"},
+		},
+	})
+	if err != nil || selected == "" {
+		return selected, err
+	}
+	selected, err = filepath.Abs(selected)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(selected), ".exe") {
+		return "", errors.New("select a Windows application (.exe)")
+	}
+	return filepath.Clean(selected), nil
 }
 
 func (a *App) GetDiagnostics() []model.DiagnosticEntry { return a.logs.Entries() }

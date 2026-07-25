@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.1.0] - 2026-07-25
+
 ### Added
 
 - Optional TUN mode for routing all Windows traffic through the selected profile.

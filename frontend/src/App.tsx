@@ -10,12 +10,13 @@ import type {
   LatencyResult,
   Profile,
   ProfileSummary,
+  RunningApplication,
   Settings,
   Subscription,
 } from "./types";
 
 type Tab = "overview" | "profiles" | "settings";
-type ModalName = "none" | "profile" | "subscription";
+type ModalName = "none" | "profile" | "subscription" | "application";
 
 const emptyStats = { uploadRate: 0, downloadRate: 0, uploadTotal: 0, downloadTotal: 0, connections: 0 };
 const emptyStatus: ConnectionStatus = { state: "stopped", stats: emptyStats };
@@ -34,6 +35,9 @@ function App() {
   const [modal, setModal] = useState<ModalName>("none");
   const [profileDraft, setProfileDraft] = useState<Profile>(newProfile());
   const [subscriptionDraft, setSubscriptionDraft] = useState<Subscription>({ id: "", name: "", url: "" });
+  const [runningApplications, setRunningApplications] = useState<RunningApplication[]>([]);
+  const [applicationSearch, setApplicationSearch] = useState("");
+  const [applicationsLoading, setApplicationsLoading] = useState(false);
   const [latencies, setLatencies] = useState<Record<string, LatencyResult>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -164,22 +168,51 @@ function App() {
     } catch (error) { showError(error); } finally { setBusy(false); }
   }
 
-  async function saveSettings(next: Settings) {
+  async function saveSettings(next: Settings): Promise<boolean> {
     try {
       const saved = await api().SaveSettings(next);
       setData((current) => current ? { ...current, settings: saved } : current);
       setNotice({ kind: "ok", text: translator(saved.locale)("saved") });
-    } catch (error) { showError(error); }
+      return true;
+    } catch (error) {
+      showError(error);
+      return false;
+    }
   }
 
-  async function addDirectApplication() {
+  async function loadRunningApplications() {
+    setApplicationsLoading(true);
+    try {
+      setRunningApplications(await api().ListRunningApplications());
+    } catch (error) {
+      setRunningApplications([]);
+      showError(error);
+    } finally {
+      setApplicationsLoading(false);
+    }
+  }
+
+  function openApplicationPicker() {
     if (!settings || running || changing) return;
+    setApplicationSearch("");
+    setModal("application");
+    void loadRunningApplications();
+  }
+
+  async function addDirectApplication(application: string) {
+    if (!settings || running || changing) return;
+    const exists = settings.directApps.some((item) => item.toLocaleLowerCase() === application.toLocaleLowerCase());
+    if (!exists) {
+      const saved = await saveSettings({ ...settings, mode: "tun", directApps: [...settings.directApps, application] });
+      if (!saved) return;
+    }
+    setModal("none");
+  }
+
+  async function browseDirectApplication() {
     try {
       const application = await api().SelectDirectApplication();
-      if (!application) return;
-      const exists = settings.directApps.some((item) => item.toLocaleLowerCase() === application.toLocaleLowerCase());
-      const directApps = exists ? settings.directApps : [...settings.directApps, application];
-      await saveSettings({ ...settings, mode: "tun", directApps });
+      if (application) await addDirectApplication(application);
     } catch (error) { showError(error); }
   }
 
@@ -253,7 +286,7 @@ function App() {
             </div>
             <div className="direct-apps-heading">
               <div><h2>{t("directApps")}</h2><p>{running || changing ? t("disconnectToEdit") : t("directAppsHint")}</p></div>
-              <button className="ghost" disabled={running || changing} onClick={addDirectApplication}>＋ {t("addApplication")}</button>
+              <button className="ghost" disabled={running || changing} onClick={openApplicationPicker}>＋ {t("addApplication")}</button>
             </div>
             <div className="settings-card direct-apps-card">
               {settings.directApps.length === 0
@@ -275,6 +308,9 @@ function App() {
       {modal !== "none" && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal("none"); }}>
         {modal === "profile" && <Modal title={profileDraft.id ? t("edit") : t("addProfile")} onClose={() => setModal("none")} footer={<><button className="ghost" onClick={() => setModal("none")}>{t("cancel")}</button><button className="primary" disabled={busy} onClick={saveProfile}>{t("save")}</button></>}><ProfileForm profile={profileDraft} onChange={setProfileDraft} t={t} /></Modal>}
         {modal === "subscription" && <Modal title={t("edit")} onClose={() => setModal("none")} footer={<><button className="ghost" onClick={() => setModal("none")}>{t("cancel")}</button><button className="primary" disabled={busy || !subscriptionDraft.url} onClick={saveSubscription}>{t("save")}</button></>}><div className="form-grid single"><Field label={t("subscriptionName")} value={subscriptionDraft.name} onChange={(value) => setSubscriptionDraft({ ...subscriptionDraft, name: value })} /><Field label={t("subscriptionUrl")} value={subscriptionDraft.url} onChange={(value) => setSubscriptionDraft({ ...subscriptionDraft, url: value })} type="url" /></div></Modal>}
+        {modal === "application" && <Modal title={t("applicationPickerTitle")} onClose={() => setModal("none")} footer={<><button className="ghost modal-leading-action" onClick={browseDirectApplication}>{t("browseApplication")}</button><button className="ghost" onClick={() => setModal("none")}>{t("cancel")}</button></>}>
+          <ApplicationPicker applications={runningApplications} directApps={settings.directApps} search={applicationSearch} loading={applicationsLoading} t={t} onSearch={setApplicationSearch} onRefresh={() => void loadRunningApplications()} onSelect={(application) => void addDirectApplication(application)} />
+        </Modal>}
       </div>}
     </div>
   );
@@ -283,6 +319,48 @@ function App() {
 function PageHeader({ title, actions }: { title: string; actions?: React.ReactNode }) { return <header className="page-header"><h1>{title}</h1>{actions && <div className="header-actions">{actions}</div>}</header>; }
 function EmptyState({ text, action, onAction }: { text: string; action: string; onAction: () => void }) { return <div className="empty-state"><div className="empty-glyph">＋</div><p>{text}</p><button className="primary" onClick={onAction}>{action}</button></div>; }
 function CountryFlag({ profile }: { profile?: Pick<ProfileSummary, "name" | "server"> }) { const code = profile ? profileCountryCode(profile) : undefined; return code ? <span className={`fi fi-${code.toLowerCase()}`} role="img" aria-label={code} /> : <span aria-label="Unknown country">🌐</span>; }
+
+function ApplicationPicker({ applications, directApps, search, loading, t, onSearch, onRefresh, onSelect }: {
+  applications: RunningApplication[];
+  directApps: string[];
+  search: string;
+  loading: boolean;
+  t: ReturnType<typeof translator>;
+  onSearch: (value: string) => void;
+  onRefresh: () => void;
+  onSelect: (path: string) => void;
+}) {
+  const query = search.trim().toLocaleLowerCase();
+  const visibleApplications = applications.filter((application) => !query
+    || `${application.name} ${application.title} ${application.path}`.toLocaleLowerCase().includes(query));
+  const added = new Set(directApps.map((application) => application.toLocaleLowerCase()));
+
+  return <div className="application-picker">
+    <p className="application-picker-hint">{t("runningApplicationsHint")}</p>
+    <div className="application-picker-toolbar">
+      <label className="application-search"><span aria-hidden="true">⌕</span><input autoFocus value={search} onChange={(event) => onSearch(event.target.value)} placeholder={t("searchApplications")} /></label>
+      <button className={`application-refresh ${loading ? "loading" : ""}`} disabled={loading} onClick={onRefresh} aria-label={t("refreshApplications")} title={t("refreshApplications")}><span aria-hidden="true">↻</span></button>
+    </div>
+    <div className="application-picker-list" aria-busy={loading}>
+      {loading
+        ? <div className="application-picker-empty"><span className="application-loader" />{t("loadingApplications")}</div>
+        : visibleApplications.length === 0
+          ? <div className="application-picker-empty">{t("noRunningApplications")}</div>
+          : visibleApplications.map((application) => {
+            const alreadyAdded = added.has(application.path.toLocaleLowerCase());
+            return <button className="application-picker-row" key={application.path} disabled={alreadyAdded} onClick={() => onSelect(application.path)}>
+              <span className="application-picker-icon">{applicationInitial(application.name)}</span>
+              <span className="application-picker-copy">
+                <strong>{application.name}</strong>
+                <span>{application.title}</span>
+                <small>{application.path}</small>
+              </span>
+              {alreadyAdded ? <span className="application-added">{t("applicationAlreadyAdded")}</span> : <span className="application-add-arrow">＋</span>}
+            </button>;
+          })}
+    </div>
+  </div>;
+}
 
 function ProfileRow({ profile, active, selected, latency, t, onSelect, onEdit, onDelete, onPing }: { profile: ProfileSummary; active: boolean; selected: boolean; latency?: LatencyResult; t: ReturnType<typeof translator>; onSelect: () => void; onEdit: () => void; onDelete: () => void; onPing: () => void }) {
   return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.protocol === "socks5" ? "SOCKS5 · " : ""}{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
@@ -311,5 +389,6 @@ function formatBytes(value: number) { if (!value) return "0 B"; const units = ["
 function formatRate(value: number) { return `${formatBytes(value)}/s`; }
 function normaliseList(value?: string[]) { return (value ?? []).map((item) => item.trim()).filter(Boolean); }
 function applicationName(application: string) { return application.split(/[\\/]/).filter(Boolean).pop() ?? application; }
+function applicationInitial(application: string) { return applicationName(application).replace(/\.exe$/i, "").trim().slice(0, 1).toLocaleUpperCase() || "•"; }
 
 export default App;

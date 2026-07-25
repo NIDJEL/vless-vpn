@@ -5,6 +5,7 @@ import type {
   DiagnosticEntry,
   Profile,
   ProfileSummary,
+  RunningApplication,
   Settings,
   Subscription,
 } from "./types";
@@ -45,6 +46,12 @@ let status: ConnectionStatus = { state: "stopped", stats: emptyStats() };
 let diagnostics: DiagnosticEntry[] = [
   { time: new Date().toISOString(), level: "info", message: "Vless VPN started" },
   { time: new Date().toISOString(), level: "info", message: "Development preview uses local sample data" },
+];
+const runningApplications: RunningApplication[] = [
+  { name: "chrome.exe", title: "GitHub · Google Chrome", path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" },
+  { name: "Telegram.exe", title: "Telegram", path: "C:\\Users\\Demo\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe" },
+  { name: "Code.exe", title: "vless-vpn — Visual Studio Code", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" },
+  { name: "Spotify.exe", title: "Spotify Premium", path: "C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe" },
 ];
 
 const summary = (profile: Profile): ProfileSummary => ({
@@ -104,6 +111,7 @@ export const mockAPI: AppAPI = {
   async TestLatency(ids) { return ids.map((profileId, index) => ({ profileId, ms: 48 + index * 17, status: "ok" })); },
   async GetSettings() { return clone(settings); },
   async SaveSettings(next) { settings = clone(next); return clone(settings); },
+  async ListRunningApplications() { return clone(runningApplications); },
   async SelectDirectApplication() { return "C:\\Program Files\\Example\\Example.exe"; },
   async GetDiagnostics() { return clone(diagnostics); },
   async ClearDiagnostics() { diagnostics = []; },

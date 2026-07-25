@@ -56,6 +56,12 @@ export interface Settings {
   latencyTestUrl: string;
 }
 
+export interface RunningApplication {
+  name: string;
+  title: string;
+  path: string;
+}
+
 export interface TrafficStats {
   uploadRate: number;
   downloadRate: number;

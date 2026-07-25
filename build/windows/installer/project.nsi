@@ -53,6 +53,7 @@ old_service_removed:
   File /oname=THIRD_PARTY_NOTICES.md "..\..\..\LICENSES\THIRD_PARTY_NOTICES.md"
   File /oname=GPL-3.0.txt "..\..\..\LICENSES\GPL-3.0.txt"
   File /oname=sing-box-LICENSE.txt "..\..\..\LICENSES\sing-box-LICENSE.txt"
+  File /oname=wintun-LICENSE.txt "..\..\..\LICENSES\wintun-LICENSE.txt"
 
   CreateDirectory "$SMPROGRAMS\Vless VPN"
   CreateShortcut "$SMPROGRAMS\Vless VPN\Vless VPN.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"

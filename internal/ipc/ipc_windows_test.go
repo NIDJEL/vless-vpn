@@ -5,11 +5,13 @@ package ipc
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/NIDJEL/vless-vpn/internal/core"
 	"github.com/NIDJEL/vless-vpn/internal/model"
+	"golang.org/x/sys/windows"
 )
 
 func TestNamedPipeProtocolAndStatus(t *testing.T) {
@@ -54,5 +56,22 @@ func TestNamedPipeProtocolAndStatus(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("named pipe server did not stop")
+	}
+}
+
+func TestPipeSecurityDescriptorIsScopedToCurrentUser(t *testing.T) {
+	descriptor, err := currentUserPipeSecurityDescriptor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(descriptor, ";;;IU)") {
+		t.Fatalf("descriptor grants access to all interactive users: %s", descriptor)
+	}
+	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(descriptor, tokenUser.User.Sid.String()) {
+		t.Fatalf("descriptor does not contain current user SID: %s", descriptor)
 	}
 }

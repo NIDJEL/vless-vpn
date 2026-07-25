@@ -13,9 +13,8 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"github.com/NIDJEL/vless-vpn/internal/core"
+	"golang.org/x/sys/windows"
 )
-
-const pipeSecurityDescriptor = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
 
 type Server struct {
 	pipe          string
@@ -35,8 +34,12 @@ func NewServer(pipe string, engine *core.Engine, allowShutdown bool) *Server {
 func (s *Server) ShutdownRequested() <-chan struct{} { return s.shutdown }
 
 func (s *Server) Serve(ctx context.Context) error {
+	securityDescriptor, err := currentUserPipeSecurityDescriptor()
+	if err != nil {
+		return fmt.Errorf("build control pipe security descriptor: %w", err)
+	}
 	listener, err := winio.ListenPipe(s.pipe, &winio.PipeConfig{
-		SecurityDescriptor: pipeSecurityDescriptor,
+		SecurityDescriptor: securityDescriptor,
 		InputBufferSize:    64 * 1024,
 		OutputBufferSize:   64 * 1024,
 	})
@@ -62,6 +65,17 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 		go s.handle(connection)
 	}
+}
+
+func currentUserPipeSecurityDescriptor() (string, error) {
+	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	if tokenUser.User.Sid == nil {
+		return "", errors.New("current user SID is unavailable")
+	}
+	return "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;" + tokenUser.User.Sid.String() + ")", nil
 }
 
 func (s *Server) handle(connection net.Conn) {

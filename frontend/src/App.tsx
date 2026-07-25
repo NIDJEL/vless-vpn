@@ -5,6 +5,7 @@ import { profileCountryCode, profileDisplayName } from "./country";
 import { translator } from "./i18n";
 import type {
   BootstrapData,
+  ConnectionMode,
   ConnectionStatus,
   LatencyResult,
   Profile,
@@ -69,11 +70,11 @@ function App() {
         : status.state === "error" ? t("error") : t("disconnected");
 
   async function toggleConnection() {
-    if (changing || (!running && !selectedId)) return;
+    if (!settings || changing || (!running && !selectedId)) return;
     setBusy(true);
     setNotice(null);
     try {
-      setStatus(running ? await api().Disconnect() : await api().Connect(selectedId, "system_proxy"));
+      setStatus(running ? await api().Disconnect() : await api().Connect(selectedId, settings.mode));
       await reload();
     } catch (error) {
       const failedProfile = profiles.find((profile) => profile.id === selectedId);
@@ -165,10 +166,26 @@ function App() {
 
   async function saveSettings(next: Settings) {
     try {
-      const saved = await api().SaveSettings({ ...next, mode: "system_proxy" });
+      const saved = await api().SaveSettings(next);
       setData((current) => current ? { ...current, settings: saved } : current);
       setNotice({ kind: "ok", text: translator(saved.locale)("saved") });
     } catch (error) { showError(error); }
+  }
+
+  async function addDirectApplication() {
+    if (!settings || running || changing) return;
+    try {
+      const application = await api().SelectDirectApplication();
+      if (!application) return;
+      const exists = settings.directApps.some((item) => item.toLocaleLowerCase() === application.toLocaleLowerCase());
+      const directApps = exists ? settings.directApps : [...settings.directApps, application];
+      await saveSettings({ ...settings, mode: "tun", directApps });
+    } catch (error) { showError(error); }
+  }
+
+  async function removeDirectApplication(application: string) {
+    if (!settings || running || changing) return;
+    await saveSettings({ ...settings, directApps: settings.directApps.filter((item) => item !== application) });
   }
 
   if (!data || !settings) return <div className="splash"><span>Vless VPN</span></div>;
@@ -221,10 +238,31 @@ function App() {
           <section className="page settings-page">
             <PageHeader title={t("settings")} />
             <div className="settings-card">
+              <div className="setting-row setting-mode">
+                <div><strong>{t("connectionMode")}</strong><small>{settings.mode === "tun" ? t("tunModeHint") : t("systemProxyHint")}</small></div>
+                <select value={settings.mode} disabled={running || changing} onChange={(event) => saveSettings({ ...settings, mode: event.target.value as ConnectionMode })}>
+                  <option value="system_proxy">{t("systemProxyMode")}</option>
+                  <option value="tun">{t("tunMode")}</option>
+                </select>
+              </div>
+              <SettingToggle label={t("strictRoute")} hint={t("strictRouteHint")} checked={settings.strictRoute} disabled={settings.mode !== "tun" || running || changing} onChange={(value) => saveSettings({ ...settings, strictRoute: value })} />
               <SettingToggle label={t("autoStart")} checked={settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, launchAtLogin: value })} />
               <SettingToggle label={t("autoConnect")} checked={settings.autoConnect} disabled={!settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, autoConnect: value })} />
               <SettingToggle label={t("minimize")} checked={settings.minimizeToTray} onChange={(value) => saveSettings({ ...settings, minimizeToTray: value })} />
               <div className="setting-row"><div><strong>{t("language")}</strong><small>Русский / English</small></div><LocaleSwitch settings={settings} onSave={saveSettings} /></div>
+            </div>
+            <div className="direct-apps-heading">
+              <div><h2>{t("directApps")}</h2><p>{running || changing ? t("disconnectToEdit") : t("directAppsHint")}</p></div>
+              <button className="ghost" disabled={running || changing} onClick={addDirectApplication}>＋ {t("addApplication")}</button>
+            </div>
+            <div className="settings-card direct-apps-card">
+              {settings.directApps.length === 0
+                ? <p className="direct-apps-empty">{t("noDirectApps")}</p>
+                : settings.directApps.map((application) => <div className="direct-app-row" key={application}>
+                  <div className="direct-app-icon">↗</div>
+                  <div className="grow"><strong>{applicationName(application)}</strong><small>{application}</small></div>
+                  <button className="direct-app-remove" aria-label={t("removeApplication")} title={t("removeApplication")} disabled={running || changing} onClick={() => removeDirectApplication(application)}>×</button>
+                </div>)}
             </div>
           </section>
         )}
@@ -265,12 +303,13 @@ function ProfileForm({ profile, onChange, t }: { profile: Profile; onChange: (va
 
 function Field({ label, value, onChange, type = "text", wide = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; wide?: boolean }) { return <label className={wide ? "wide" : ""}><span>{label}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} /></label>; }
 function SelectField({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) { return <label><span>{label}</span><select value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option} value={option}>{option.toUpperCase()}</option>)}</select></label>; }
-function SettingToggle({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) { return <div className={`setting-row ${disabled ? "disabled" : ""}`}><strong>{label}</strong><button className={`toggle ${checked ? "on" : ""}`} disabled={disabled} onClick={() => onChange(!checked)}><span /></button></div>; }
+function SettingToggle({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) { return <div className={`setting-row ${disabled ? "disabled" : ""}`}><div><strong>{label}</strong>{hint && <small>{hint}</small>}</div><button className={`toggle ${checked ? "on" : ""}`} disabled={disabled} onClick={() => onChange(!checked)}><span /></button></div>; }
 function LocaleSwitch({ settings, onSave }: { settings: Settings; onSave: (next: Settings) => void }) { return <div className="locale-switch"><button className={settings.locale === "ru" ? "active" : ""} onClick={() => onSave({ ...settings, locale: "ru" })}>RU</button><button className={settings.locale === "en" ? "active" : ""} onClick={() => onSave({ ...settings, locale: "en" })}>EN</button></div>; }
 function Modal({ title, children, footer, onClose }: { title: string; children: React.ReactNode; footer: React.ReactNode; onClose: () => void }) { return <div className="modal"><header><h2>{title}</h2><button className="modal-close" onClick={onClose}>×</button></header><div className="modal-body">{children}</div><footer>{footer}</footer></div>; }
 
 function formatBytes(value: number) { if (!value) return "0 B"; const units = ["B", "KB", "MB", "GB", "TB"]; const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1); return `${(value / 1024 ** index).toFixed(index > 1 ? 1 : 0)} ${units[index]}`; }
 function formatRate(value: number) { return `${formatBytes(value)}/s`; }
 function normaliseList(value?: string[]) { return (value ?? []).map((item) => item.trim()).filter(Boolean); }
+function applicationName(application: string) { return application.split(/[\\/]/).filter(Boolean).pop() ?? application; }
 
 export default App;

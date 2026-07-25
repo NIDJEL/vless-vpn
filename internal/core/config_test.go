@@ -95,10 +95,41 @@ func TestProxyConfigRequiresPort(t *testing.T) {
 	}
 }
 
-func TestTUNModeIsRejected(t *testing.T) {
+func TestBuildConfigTUNWithDirectApplications(t *testing.T) {
 	options := baseOptions(profileFor(model.TransportTCP, model.SecurityTLS))
 	options.Mode = model.ModeTUN
-	if _, err := BuildConfig(options); err == nil {
-		t.Fatal("expected removed TUN mode to fail")
+	options.Settings.Mode = model.ModeTUN
+	options.Settings.DirectApps = []string{
+		`C:\Program Files\Browser\browser.exe`,
+		`C:\Games\Launcher\launcher.exe`,
+	}
+	data, err := BuildConfig(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Inbounds []map[string]any `json:"inbounds"`
+		Route    struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Inbounds) != 2 || config.Inbounds[1]["type"] != "tun" {
+		t.Fatalf("TUN inbound missing: %#v", config.Inbounds)
+	}
+	if config.Inbounds[1]["auto_route"] != true || config.Inbounds[1]["strict_route"] != true {
+		t.Fatalf("unexpected TUN routing options: %#v", config.Inbounds[1])
+	}
+	if len(config.Route.Rules) < 1 || config.Route.Rules[0]["outbound"] != "direct" {
+		t.Fatalf("direct application route missing: %#v", config.Route.Rules)
+	}
+	paths, ok := config.Route.Rules[0]["process_path"].([]any)
+	if !ok || len(paths) != 2 {
+		t.Fatalf("unexpected process paths: %#v", config.Route.Rules[0]["process_path"])
+	}
+	if _, _, err := ParseConfig(data, t.TempDir()); err != nil {
+		t.Fatalf("sing-box rejected TUN config:\n%s\n%v", data, err)
 	}
 }

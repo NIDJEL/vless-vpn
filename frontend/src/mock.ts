@@ -15,6 +15,7 @@ let settings: Settings = {
   locale: "ru",
   dohUrl: "https://cloudflare-dns.com/dns-query",
   strictRoute: true,
+  directApps: [],
   launchAtLogin: false,
   autoConnect: false,
   minimizeToTray: true,
@@ -103,6 +104,7 @@ export const mockAPI: AppAPI = {
   async TestLatency(ids) { return ids.map((profileId, index) => ({ profileId, ms: 48 + index * 17, status: "ok" })); },
   async GetSettings() { return clone(settings); },
   async SaveSettings(next) { settings = clone(next); return clone(settings); },
+  async SelectDirectApplication() { return "C:\\Program Files\\Example\\Example.exe"; },
   async GetDiagnostics() { return clone(diagnostics); },
   async ClearDiagnostics() { diagnostics = []; },
 };

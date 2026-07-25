@@ -32,6 +32,7 @@ export type AppAPI = {
   TestLatency(ids: string[]): Promise<LatencyResult[]>;
   GetSettings(): Promise<Settings>;
   SaveSettings(settings: Settings): Promise<Settings>;
+  SelectDirectApplication(): Promise<string>;
   GetDiagnostics(): Promise<DiagnosticEntry[]>;
   ClearDiagnostics(): Promise<void>;
 };

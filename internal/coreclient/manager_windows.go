@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,32 +17,35 @@ import (
 	"github.com/NIDJEL/vless-vpn/internal/core"
 	"github.com/NIDJEL/vless-vpn/internal/ipc"
 	"github.com/NIDJEL/vless-vpn/internal/model"
+	"golang.org/x/sys/windows"
 )
 
 type Manager struct {
-	mu            sync.Mutex
-	client        ipc.Client
-	helper        bool
-	helperProcess *os.Process
+	mu             sync.Mutex
+	client         ipc.Client
+	helper         bool
+	helperElevated bool
+	helperProcess  *os.Process
 }
 
 func New() *Manager { return &Manager{} }
 
-func (m *Manager) Ensure(ctx context.Context, _ string) error {
+func (m *Manager) Ensure(ctx context.Context, mode string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	requireElevation := mode == model.ModeTUN
 	if m.client.Pipe != "" {
 		probeCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 		err := m.client.Ping(probeCtx)
 		cancel()
-		if err == nil && m.helper {
+		if err == nil && m.helper && (m.helperElevated || !requireElevation) {
 			return nil
 		}
 		if m.helper {
 			m.shutdownLocked()
 		}
 	}
-	return m.startHelperLocked(ctx)
+	return m.startHelperLocked(ctx, requireElevation)
 }
 
 func (m *Manager) Call(ctx context.Context, command string, input any, output any) error {
@@ -59,20 +63,30 @@ func (m *Manager) Shutdown() {
 	}
 }
 
-func (m *Manager) startHelperLocked(ctx context.Context) error {
+func (m *Manager) startHelperLocked(ctx context.Context, elevated bool) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	pipe := `\\.\pipe\VlessVpn-` + strings.ReplaceAll(model.NewID(), "-", "")
 	args := []string{"--core-helper", "--pipe", pipe, "--parent-pid", strconv.Itoa(os.Getpid())}
-	command := exec.Command(executable, args...)
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err := command.Start(); err != nil {
-		return fmt.Errorf("start core helper: %w", err)
+	if elevated {
+		verb, _ := windows.UTF16PtrFromString("runas")
+		file, _ := windows.UTF16PtrFromString(executable)
+		parameters, _ := windows.UTF16PtrFromString(strings.Join(args, " "))
+		directory, _ := windows.UTF16PtrFromString(filepath.Dir(executable))
+		if err := windows.ShellExecute(0, verb, file, parameters, directory, windows.SW_HIDE); err != nil {
+			return fmt.Errorf("start elevated core helper: %w", err)
+		}
+	} else {
+		command := exec.Command(executable, args...)
+		command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		if err := command.Start(); err != nil {
+			return fmt.Errorf("start core helper: %w", err)
+		}
+		m.helperProcess = command.Process
+		go command.Wait()
 	}
-	m.helperProcess = command.Process
-	go command.Wait()
 	client := ipc.Client{Pipe: pipe}
 	deadline := time.Now().Add(12 * time.Second)
 	for time.Now().Before(deadline) {
@@ -82,6 +96,7 @@ func (m *Manager) startHelperLocked(ctx context.Context) error {
 		if err == nil {
 			m.client = client
 			m.helper = true
+			m.helperElevated = elevated
 			return nil
 		}
 		select {
@@ -104,6 +119,7 @@ func (m *Manager) shutdownLocked() {
 	}
 	m.client = ipc.Client{}
 	m.helper = false
+	m.helperElevated = false
 	m.helperProcess = nil
 }
 

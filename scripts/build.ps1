@@ -82,6 +82,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\THIRD_PARTY_NOTICES.md") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\GPL-3.0.txt") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\sing-box-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
+    Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\wintun-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
 
     $portableArchive = Join-Path $binDirectory "VlessVPN-portable-v$artifactVersion-x64.zip"
     if (Test-Path -LiteralPath $portableArchive) {

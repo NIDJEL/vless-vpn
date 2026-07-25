@@ -23,6 +23,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/direct"
 	"github.com/sagernet/sing-box/protocol/mixed"
 	socksprotocol "github.com/sagernet/sing-box/protocol/socks"
+	tunprotocol "github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
 	singjson "github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/service/filemanager"
@@ -45,11 +46,12 @@ func (o *StartOptions) Normalize() error {
 	}
 	o.Settings.Normalize()
 	if o.Mode == "" {
-		o.Mode = model.ModeSystemProxy
+		o.Mode = o.Settings.Mode
 	}
-	if o.Mode != model.ModeSystemProxy {
+	if o.Mode != model.ModeSystemProxy && o.Mode != model.ModeTUN {
 		return fmt.Errorf("unsupported connection mode %q", o.Mode)
 	}
+	o.Settings.Mode = o.Mode
 	if o.DataDirectory == "" {
 		return errors.New("data directory is required")
 	}
@@ -83,9 +85,17 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 		dohPath = "/dns-query"
 	}
 
-	inbound := map[string]any{
+	proxyInbound := map[string]any{
 		"type": "mixed", "tag": "inbound", "listen": "127.0.0.1",
 		"listen_port": options.ProxyPort,
+	}
+	inbounds := []any{proxyInbound}
+	if options.Mode == model.ModeTUN {
+		inbounds = append(inbounds, map[string]any{
+			"type": "tun", "tag": "tun-in", "interface_name": "VlessVPN",
+			"address": []string{"172.19.0.1/30"}, "mtu": 9000, "stack": "system",
+			"auto_route": true, "strict_route": options.Settings.StrictRoute,
+		})
 	}
 
 	var proxyOutbound map[string]any
@@ -143,10 +153,17 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 		"domain_resolver": "bootstrap",
 		"tls":             map[string]any{"enabled": true, "server_name": dohURL.Hostname()},
 	}
-	routeRules := []map[string]any{
-		{"port": 53, "action": "hijack-dns"},
-		{"ip_is_private": true, "outbound": "direct"},
+	routeRules := make([]map[string]any, 0, 3)
+	if options.Mode == model.ModeTUN && len(options.Settings.DirectApps) > 0 {
+		routeRules = append(routeRules, map[string]any{
+			"inbound": "tun-in", "process_path": options.Settings.DirectApps,
+			"action": "route", "outbound": "direct",
+		})
 	}
+	routeRules = append(routeRules,
+		map[string]any{"port": 53, "action": "hijack-dns"},
+		map[string]any{"ip_is_private": true, "outbound": "direct"},
+	)
 	config := map[string]any{
 		"log": map[string]any{"level": "info", "timestamp": true},
 		"dns": map[string]any{
@@ -156,7 +173,7 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 			},
 			"final": "remote", "strategy": "prefer_ipv4", "independent_cache": true,
 		},
-		"inbounds":  []any{inbound},
+		"inbounds":  inbounds,
 		"outbounds": []any{proxyOutbound, map[string]any{"type": "direct", "tag": "direct"}},
 		"route": map[string]any{
 			"rules": routeRules, "final": "proxy", "auto_detect_interface": true,
@@ -192,6 +209,7 @@ func ParseConfig(data []byte, dataDirectory string) (option.Options, context.Con
 func minimalContext(ctx context.Context) context.Context {
 	inboundRegistry := inbound.NewRegistry()
 	mixed.RegisterInbound(inboundRegistry)
+	tunprotocol.RegisterInbound(inboundRegistry)
 
 	outboundRegistry := outbound.NewRegistry()
 	direct.RegisterOutbound(outboundRegistry)

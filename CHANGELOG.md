@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.2.1] - 2026-07-26
+
 ### Added
 
 - Toggle for routing Russian sites and service domains outside the VPN in both system-proxy and TUN modes.

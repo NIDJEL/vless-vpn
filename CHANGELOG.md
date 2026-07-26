@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.2.1] - 2026-07-26
+
+### Added
+
+- Toggle for routing Russian sites and service domains outside the VPN in both system-proxy and TUN modes.
+
+### Fixed
+
+- Russian service bypass now works in TUN mode, including applications that use encrypted DNS.
+- Latency keeps sub-millisecond precision and no longer renders successful zero-rounded results as `undefined`.
+
 ## [1.2.0] - 2026-07-25
 
 ### Added

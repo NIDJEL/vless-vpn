@@ -16,6 +16,7 @@ let settings: Settings = {
   locale: "ru",
   dohUrl: "https://cloudflare-dns.com/dns-query",
   strictRoute: true,
+  bypassRussianServices: true,
   directApps: [],
   launchAtLogin: false,
   autoConnect: false,
@@ -62,7 +63,7 @@ const clone = <T,>(value: T): T => structuredClone(value);
 
 export const mockAPI: AppAPI = {
   async Bootstrap(): Promise<BootstrapData> {
-    return clone({ version: "1.2.0-dev", profiles: profiles.map(summary), subscriptions, settings, status });
+    return clone({ version: "1.2.1-dev", profiles: profiles.map(summary), subscriptions, settings, status });
   },
   async ListProfiles() { return clone(profiles.map(summary)); },
   async GetProfile(id) {

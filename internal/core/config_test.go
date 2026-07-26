@@ -133,3 +133,89 @@ func TestBuildConfigTUNWithDirectApplications(t *testing.T) {
 		t.Fatalf("sing-box rejected TUN config:\n%s\n%v", data, err)
 	}
 }
+
+func TestBuildConfigRoutesRussianServicesDirectly(t *testing.T) {
+	options := baseOptions(profileFor(model.TransportTCP, model.SecurityTLS))
+	options.Mode = model.ModeTUN
+	options.Settings.Mode = model.ModeTUN
+	data, err := BuildConfig(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		DNS struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"dns"`
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if !hasDomainSuffixRule(config.Route.Rules, "ru", "outbound", "direct") {
+		t.Fatalf("Russian direct route missing: %#v", config.Route.Rules)
+	}
+	if !hasDomainSuffixRule(config.DNS.Rules, "ru", "server", "bootstrap") {
+		t.Fatalf("Russian bootstrap DNS route missing: %#v", config.DNS.Rules)
+	}
+	if !hasActionRule(config.Route.Rules, "sniff", "inbound", "tun-in") {
+		t.Fatalf("TUN sniff rule missing: %#v", config.Route.Rules)
+	}
+	if _, _, err := ParseConfig(data, t.TempDir()); err != nil {
+		t.Fatalf("sing-box rejected Russian bypass config:\n%s\n%v", data, err)
+	}
+}
+
+func TestBuildConfigCanDisableRussianServicesBypass(t *testing.T) {
+	options := baseOptions(profileFor(model.TransportTCP, model.SecurityTLS))
+	options.Settings.BypassRussianServices = false
+	data, err := BuildConfig(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		DNS struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"dns"`
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if hasDomainSuffixRule(config.Route.Rules, "ru", "outbound", "direct") {
+		t.Fatalf("Russian direct route remained enabled: %#v", config.Route.Rules)
+	}
+	if hasDomainSuffixRule(config.DNS.Rules, "ru", "server", "bootstrap") {
+		t.Fatalf("Russian bootstrap DNS route remained enabled: %#v", config.DNS.Rules)
+	}
+}
+
+func hasDomainSuffixRule(rules []map[string]any, suffix, targetKey, targetValue string) bool {
+	for _, rule := range rules {
+		if rule[targetKey] != targetValue {
+			continue
+		}
+		values, ok := rule["domain_suffix"].([]any)
+		if !ok {
+			continue
+		}
+		for _, value := range values {
+			if value == suffix {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasActionRule(rules []map[string]any, action, matchKey, matchValue string) bool {
+	for _, rule := range rules {
+		if rule["action"] == action && rule[matchKey] == matchValue {
+			return true
+		}
+	}
+	return false
+}

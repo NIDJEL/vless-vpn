@@ -46,4 +46,8 @@ type LatencyResponse struct {
 	MS       int64         `json:"ms"`
 }
 
+func DurationMilliseconds(duration time.Duration) float64 {
+	return float64(duration) / float64(time.Millisecond)
+}
+
 type StartRequest = core.StartOptions

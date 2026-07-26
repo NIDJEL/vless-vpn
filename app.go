@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,7 +25,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const appVersion = "1.2.0"
+const appVersion = "1.2.1"
 
 type App struct {
 	ctx            context.Context
@@ -71,10 +70,10 @@ type RefreshResult struct {
 }
 
 type LatencyResult struct {
-	ProfileID string `json:"profileId"`
-	MS        int64  `json:"ms,omitempty"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
+	ProfileID string  `json:"profileId"`
+	MS        float64 `json:"ms"`
+	Status    string  `json:"status"`
+	Error     string  `json:"error,omitempty"`
 }
 
 func NewApp() (*App, error) {
@@ -396,7 +395,7 @@ func (a *App) connect(ctx context.Context, profileID, mode string) (model.Connec
 		return status, err
 	}
 	if settings.Mode == model.ModeSystemProxy {
-		if err := a.proxy.Enable(status.ProxyPort); err != nil {
+		if err := a.proxy.Enable(status.ProxyPort, settings.BypassRussianServices); err != nil {
 			_, _ = a.core.Stop(ctx)
 			return model.ConnectionStatus{}, fmt.Errorf("enable system proxy: %w", err)
 		}
@@ -477,7 +476,6 @@ func (a *App) TestLatency(profileIDs []string) []LatencyResult {
 		}(i, id)
 	}
 	wait.Wait()
-	sort.SliceStable(results, func(i, j int) bool { return results[i].MS < results[j].MS })
 	return results
 }
 
@@ -497,7 +495,16 @@ func (a *App) testOneLatency(profileID string) LatencyResult {
 		result.Error = diagnostics.Sanitize(err.Error())
 		return result
 	}
-	result.MS = response.MS
+	result.MS = float64(response.MS)
+	if response.Duration > 0 {
+		// Duration is kept in the protocol for compatibility with already
+		// running v1.x helpers that rounded the millisecond field down.
+		result.MS = ipc.DurationMilliseconds(response.Duration)
+	}
+	if result.MS <= 0 {
+		result.Error = "invalid latency response"
+		return result
+	}
 	result.Status = "ok"
 	return result
 }

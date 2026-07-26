@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/NIDJEL/vless-vpn/internal/model"
+	approuting "github.com/NIDJEL/vless-vpn/internal/routing"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/adapter/inbound"
@@ -153,25 +154,54 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 		"domain_resolver": "bootstrap",
 		"tls":             map[string]any{"enabled": true, "server_name": dohURL.Hostname()},
 	}
-	routeRules := make([]map[string]any, 0, 3)
+	routeRules := make([]map[string]any, 0, 5)
 	if options.Mode == model.ModeTUN && len(options.Settings.DirectApps) > 0 {
 		routeRules = append(routeRules, map[string]any{
 			"inbound": "tun-in", "process_path": options.Settings.DirectApps,
 			"action": "route", "outbound": "direct",
 		})
 	}
-	routeRules = append(routeRules,
-		map[string]any{"port": 53, "action": "hijack-dns"},
-		map[string]any{"ip_is_private": true, "outbound": "direct"},
-	)
+	routeRules = append(routeRules, map[string]any{"port": 53, "action": "hijack-dns"})
+	if options.Mode == model.ModeTUN && options.Settings.BypassRussianServices {
+		// Sniffing recovers HTTP Host and TLS/QUIC SNI for applications that
+		// use encrypted DNS, where the TUN inbound otherwise sees only an IP.
+		routeRules = append(routeRules, map[string]any{
+			"inbound": "tun-in",
+			"action":  "sniff",
+		})
+	}
+	if options.Settings.BypassRussianServices {
+		routeRules = append(routeRules, map[string]any{
+			"domain_suffix": approuting.RussianServiceDomainSuffixes,
+			"action":        "route",
+			"outbound":      "direct",
+		})
+	}
+	routeRules = append(routeRules, map[string]any{
+		"ip_is_private": true,
+		"action":        "route",
+		"outbound":      "direct",
+	})
+	dnsRules := []any{
+		map[string]any{
+			"domain_suffix": []string{"local", "lan", "home.arpa"},
+			"action":        "route",
+			"server":        "bootstrap",
+		},
+	}
+	if options.Settings.BypassRussianServices {
+		dnsRules = append(dnsRules, map[string]any{
+			"domain_suffix": approuting.RussianServiceDomainSuffixes,
+			"action":        "route",
+			"server":        "bootstrap",
+		})
+	}
 	config := map[string]any{
 		"log": map[string]any{"level": "info", "timestamp": true},
 		"dns": map[string]any{
 			"servers": []any{bootstrap, doh},
-			"rules": []any{
-				map[string]any{"domain_suffix": []string{"local", "lan", "home.arpa"}, "server": "bootstrap"},
-			},
-			"final": "remote", "strategy": "prefer_ipv4", "independent_cache": true,
+			"rules":   dnsRules,
+			"final":   "remote", "strategy": "prefer_ipv4", "independent_cache": true,
 		},
 		"inbounds":  inbounds,
 		"outbounds": []any{proxyOutbound, map[string]any{"type": "direct", "tag": "direct"}},

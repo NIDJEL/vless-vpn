@@ -12,25 +12,17 @@ import (
 	"time"
 	"unsafe"
 
+	approuting "github.com/NIDJEL/vless-vpn/internal/routing"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
-var defaultProxyBypassRules = []string{
+var localProxyBypassRules = []string{
 	"<local>", "localhost", "127.*", "[::1]",
 	"10.*", "192.168.*", "169.254.*",
 	"172.16.*", "172.17.*", "172.18.*", "172.19.*", "172.2*", "172.30.*", "172.31.*",
-	// Russian sites use the user's direct connection and therefore their
-	// regular Russian public IP. xn--p1ai is the ASCII form of .рф.
-	"*.ru", "*.xn--p1ai",
-	"vk.com", "*.vk.com", "userapi.com", "*.userapi.com",
-	"vkuseraudio.net", "*.vkuseraudio.net", "vkuserlive.net", "*.vkuserlive.net", "vk-cdn.net", "*.vk-cdn.net",
-	"yandex.com", "*.yandex.com", "yandex.net", "*.yandex.net", "yastatic.net", "*.yastatic.net",
-	"mycdn.me", "*.mycdn.me", "2gis.com", "*.2gis.com",
-	"avito.st", "*.avito.st", "avcdn.net", "*.avcdn.net",
-	"ozonusercontent.com", "*.ozonusercontent.com", "wbstatic.net", "*.wbstatic.net",
 }
 
 var (
@@ -59,7 +51,7 @@ func (p *ProxyManager) HasSnapshot() bool {
 	return err == nil
 }
 
-func (p *ProxyManager) Enable(port uint16) error {
+func (p *ProxyManager) Enable(port uint16, bypassRussianServices bool) error {
 	if port == 0 {
 		return errors.New("proxy port is required")
 	}
@@ -85,16 +77,16 @@ func (p *ProxyManager) Enable(port uint16) error {
 	if err := key.SetStringValue("ProxyServer", applied); err != nil {
 		return err
 	}
-	if err := key.SetStringValue("ProxyOverride", buildProxyOverride(override)); err != nil {
+	if err := key.SetStringValue("ProxyOverride", buildProxyOverride(override, bypassRussianServices)); err != nil {
 		return err
 	}
 	refreshInternetSettings()
 	return nil
 }
 
-func buildProxyOverride(existing string) string {
-	rules := make([]string, 0, len(defaultProxyBypassRules)+8)
-	seen := make(map[string]struct{}, len(defaultProxyBypassRules)+8)
+func buildProxyOverride(existing string, bypassRussianServices bool) string {
+	rules := make([]string, 0, len(localProxyBypassRules)+len(approuting.RussianServiceDomainSuffixes)*2+8)
+	seen := make(map[string]struct{}, cap(rules))
 	add := func(rule string) {
 		rule = strings.TrimSpace(rule)
 		if rule == "" {
@@ -110,8 +102,16 @@ func buildProxyOverride(existing string) string {
 	for _, rule := range strings.Split(existing, ";") {
 		add(rule)
 	}
-	for _, rule := range defaultProxyBypassRules {
+	for _, rule := range localProxyBypassRules {
 		add(rule)
+	}
+	if bypassRussianServices {
+		for _, suffix := range approuting.RussianServiceDomainSuffixes {
+			if suffix != "ru" && suffix != "xn--p1ai" {
+				add(suffix)
+			}
+			add("*." + suffix)
+		}
 	}
 	return strings.Join(rules, ";")
 }

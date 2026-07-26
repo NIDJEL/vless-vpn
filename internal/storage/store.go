@@ -256,7 +256,9 @@ func (s *Store) load() error {
 	if err != nil {
 		return err
 	}
-	var data persistedData
+	// Decode over defaults so settings added in newer versions keep their
+	// intended value when an older vault does not contain the JSON field.
+	data := persistedData{Settings: model.DefaultSettings()}
 	if err := json.Unmarshal(plaintext, &data); err != nil {
 		return err
 	}

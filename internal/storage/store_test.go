@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -46,6 +47,36 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 	if filepath.Base(reloaded.path) != "vault.dat" {
 		t.Fatalf("unexpected vault path: %s", reloaded.path)
+	}
+}
+
+func TestStoreAppliesDefaultsToSettingsMissingFromOlderVault(t *testing.T) {
+	dir := t.TempDir()
+	legacyVault := []byte(`{
+	  "version": 1,
+	  "profiles": [],
+	  "subscriptions": [],
+	  "settings": {
+	    "mode": "system_proxy",
+	    "locale": "ru",
+	    "dohUrl": "https://cloudflare-dns.com/dns-query",
+	    "strictRoute": true,
+	    "directApps": [],
+	    "launchAtLogin": false,
+	    "autoConnect": false,
+	    "minimizeToTray": true,
+	    "latencyTestUrl": "https://cp.cloudflare.com/generate_204"
+	  }
+	}`)
+	if err := os.WriteFile(filepath.Join(dir, "vault.dat"), legacyVault, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(dir, PlainProtector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.Settings().BypassRussianServices {
+		t.Fatal("Russian services bypass was not enabled for an older vault")
 	}
 }
 

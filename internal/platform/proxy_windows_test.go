@@ -23,7 +23,7 @@ func TestProxySnapshotPresence(t *testing.T) {
 }
 
 func TestProxyOverrideBypassesRussianSites(t *testing.T) {
-	override := buildProxyOverride("custom.example;*.RU;custom.example")
+	override := buildProxyOverride("custom.example;*.RU;custom.example", true)
 	rules := strings.Split(strings.ToLower(override), ";")
 	seen := make(map[string]int, len(rules))
 	for _, rule := range rules {
@@ -35,6 +35,18 @@ func TestProxyOverrideBypassesRussianSites(t *testing.T) {
 	} {
 		if seen[required] != 1 {
 			t.Fatalf("expected one %q rule in %q", required, override)
+		}
+	}
+}
+
+func TestProxyOverrideCanDisableRussianSitesBypass(t *testing.T) {
+	override := strings.ToLower(buildProxyOverride("custom.example", false))
+	if strings.Contains(override, "*.ru") || strings.Contains(override, "vk.com") {
+		t.Fatalf("Russian bypass rules remained enabled: %q", override)
+	}
+	for _, required := range []string{"custom.example", "<local>", "localhost", "127.*"} {
+		if !strings.Contains(override, required) {
+			t.Fatalf("required local rule %q is missing from %q", required, override)
 		}
 	}
 }

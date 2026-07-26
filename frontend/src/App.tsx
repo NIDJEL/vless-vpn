@@ -3,6 +3,7 @@ import "flag-icons/css/flag-icons.min.css";
 import { api } from "./api";
 import { profileCountryCode, profileDisplayName } from "./country";
 import { translator } from "./i18n";
+import { formatLatency } from "./latency";
 import type {
   BootstrapData,
   ConnectionMode,
@@ -162,10 +163,20 @@ function App() {
 
   async function testLatency(ids: string[]) {
     setBusy(true);
+    setLatencies((current) => ({
+      ...current,
+      ...Object.fromEntries(ids.map((profileId) => [profileId, { profileId, ms: 0, status: "pending" }])),
+    }));
     try {
       const results = await api().TestLatency(ids);
       setLatencies((current) => ({ ...current, ...Object.fromEntries(results.map((item) => [item.profileId, item])) }));
-    } catch (error) { showError(error); } finally { setBusy(false); }
+    } catch (error) {
+      setLatencies((current) => ({
+        ...current,
+        ...Object.fromEntries(ids.map((profileId) => [profileId, { profileId, ms: 0, status: "error" }])),
+      }));
+      showError(error);
+    } finally { setBusy(false); }
   }
 
   async function saveSettings(next: Settings): Promise<boolean> {
@@ -247,7 +258,7 @@ function App() {
               <button className="clipboard-button" onClick={importFromClipboard} disabled={busy}><span>＋</span>{t("clipboardAdd")}</button>
               <div className="connection-metrics">
                 <div className="metric-inline"><small>{t("speed")}</small><strong>↓ {formatRate(status.stats.downloadRate)}</strong><span>↑ {formatRate(status.stats.uploadRate)}</span></div>
-                <button className="metric-inline latency-inline" onClick={() => selectedId && testLatency([selectedId])} disabled={!selectedId || busy}><small>{t("latency")}</small><strong>{selectedId && latencies[selectedId]?.status === "ok" ? `${latencies[selectedId].ms} ms` : "—"}</strong><span>{t("checkLatency")}</span></button>
+                <button className="metric-inline latency-inline" onClick={() => selectedId && testLatency([selectedId])} disabled={!selectedId || busy}><small>{t("latency")}</small><strong>{formatLatency(selectedId ? latencies[selectedId] : undefined)}</strong><span>{t("checkLatency")}</span></button>
               </div>
             </div>
           </section>
@@ -279,6 +290,7 @@ function App() {
                 </select>
               </div>
               <SettingToggle label={t("strictRoute")} hint={t("strictRouteHint")} checked={settings.strictRoute} disabled={settings.mode !== "tun" || running || changing} onChange={(value) => saveSettings({ ...settings, strictRoute: value })} />
+              <SettingToggle label={t("bypassRussianServices")} hint={t("bypassRussianServicesHint")} checked={settings.bypassRussianServices} disabled={running || changing} onChange={(value) => saveSettings({ ...settings, bypassRussianServices: value })} />
               <SettingToggle label={t("autoStart")} checked={settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, launchAtLogin: value })} />
               <SettingToggle label={t("autoConnect")} checked={settings.autoConnect} disabled={!settings.launchAtLogin} onChange={(value) => saveSettings({ ...settings, autoConnect: value })} />
               <SettingToggle label={t("minimize")} checked={settings.minimizeToTray} onChange={(value) => saveSettings({ ...settings, minimizeToTray: value })} />
@@ -363,7 +375,7 @@ function ApplicationPicker({ applications, directApps, search, loading, t, onSea
 }
 
 function ProfileRow({ profile, active, selected, latency, t, onSelect, onEdit, onDelete, onPing }: { profile: ProfileSummary; active: boolean; selected: boolean; latency?: LatencyResult; t: ReturnType<typeof translator>; onSelect: () => void; onEdit: () => void; onDelete: () => void; onPing: () => void }) {
-  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.protocol === "socks5" ? "SOCKS5 · " : ""}{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{latency?.status === "ok" ? `${latency.ms} ms` : latency?.status === "error" ? "!" : t("ping")}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
+  return <article className={`profile-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="profile-flag"><CountryFlag profile={profile} /></div><div className="grow"><div className="profile-title"><h3>{profileDisplayName(profile.name)}</h3>{active && <span className="active-pill">{t("online")}</span>}</div><p>{profile.protocol === "socks5" ? "SOCKS5 · " : ""}{profile.server}:{profile.port}</p></div><button className="latency-button" onClick={(event) => { event.stopPropagation(); onPing(); }}>{formatLatency(latency, t("ping"))}</button><div className="row-actions"><button aria-label={t("edit")} title={t("edit")} onClick={(event) => { event.stopPropagation(); onEdit(); }}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>×</button></div></article>;
 }
 
 function ProfileForm({ profile, onChange, t }: { profile: Profile; onChange: (value: Profile) => void; t: ReturnType<typeof translator> }) {

@@ -246,22 +246,23 @@ func (s Subscription) Validate() error {
 }
 
 type Settings struct {
-	Mode           string   `json:"mode"`
-	Locale         string   `json:"locale"`
-	DoHURL         string   `json:"dohUrl"`
-	StrictRoute    bool     `json:"strictRoute"`
-	DirectApps     []string `json:"directApps"`
-	LaunchAtLogin  bool     `json:"launchAtLogin"`
-	AutoConnect    bool     `json:"autoConnect"`
-	MinimizeToTray bool     `json:"minimizeToTray"`
-	LastProfileID  string   `json:"lastProfileId,omitempty"`
-	LatencyTestURL string   `json:"latencyTestUrl"`
+	Mode                  string   `json:"mode"`
+	Locale                string   `json:"locale"`
+	DoHURL                string   `json:"dohUrl"`
+	StrictRoute           bool     `json:"strictRoute"`
+	BypassRussianServices bool     `json:"bypassRussianServices"`
+	DirectApps            []string `json:"directApps"`
+	LaunchAtLogin         bool     `json:"launchAtLogin"`
+	AutoConnect           bool     `json:"autoConnect"`
+	MinimizeToTray        bool     `json:"minimizeToTray"`
+	LastProfileID         string   `json:"lastProfileId,omitempty"`
+	LatencyTestURL        string   `json:"latencyTestUrl"`
 }
 
 func DefaultSettings() Settings {
 	return Settings{
 		Mode: ModeSystemProxy, Locale: "ru", DoHURL: "https://cloudflare-dns.com/dns-query",
-		StrictRoute: true, MinimizeToTray: true,
+		StrictRoute: true, BypassRussianServices: true, MinimizeToTray: true,
 		LatencyTestURL: "https://cp.cloudflare.com/generate_204",
 	}
 }

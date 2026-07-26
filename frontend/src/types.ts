@@ -48,6 +48,7 @@ export interface Settings {
   locale: Locale;
   dohUrl: string;
   strictRoute: boolean;
+  bypassRussianServices: boolean;
   directApps: string[];
   launchAtLogin: boolean;
   autoConnect: boolean;

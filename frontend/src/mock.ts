@@ -16,6 +16,7 @@ let settings: Settings = {
   locale: "ru",
   dohUrl: "https://cloudflare-dns.com/dns-query",
   strictRoute: true,
+  bypassRussianServices: true,
   directApps: [],
   launchAtLogin: false,
   autoConnect: false,

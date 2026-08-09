@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.2.2] - 2026-08-09
+
+### Fixed
+
+- Connection startup and health monitoring no longer reject a working tunnel solely because one connectivity-check endpoint is blocked or returns an access-control response.
+
 ## [1.2.1] - 2026-07-26
 
 ### Added

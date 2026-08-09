@@ -76,6 +76,7 @@ func TestProbeThroughTunnelRequiresSuccessfulResponse(t *testing.T) {
 		wantError  bool
 	}{
 		{name: "working proxy", statusCode: http.StatusNoContent},
+		{name: "reachable endpoint with access denied", statusCode: http.StatusForbidden},
 		{name: "broken proxy", statusCode: http.StatusBadGateway, wantError: true},
 	}
 	for _, item := range tests {
@@ -106,5 +107,37 @@ func TestProbeThroughTunnelRequiresSuccessfulResponse(t *testing.T) {
 				t.Fatalf("working proxy was rejected: %v", err)
 			}
 		})
+	}
+}
+
+func TestProbeThroughTunnelUsesFallbackEndpoint(t *testing.T) {
+	previousFallbackURLs := tunnelProbeFallbackURLs
+	tunnelProbeFallbackURLs = []string{"http://fallback.invalid/generate_204"}
+	defer func() { tunnelProbeFallbackURLs = previousFallbackURLs }()
+
+	proxy := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Host == "probe.invalid" {
+			response.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		response.WriteHeader(http.StatusNoContent)
+	}))
+	defer proxy.Close()
+	_, portText, err := net.SplitHostPort(proxy.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := StartOptions{
+		ProxyPort: uint16(port),
+		Settings:  model.Settings{LatencyTestURL: "http://probe.invalid/generate_204"},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := probeThroughTunnel(ctx, options); err != nil {
+		t.Fatalf("fallback endpoint was not used: %v", err)
 	}
 }

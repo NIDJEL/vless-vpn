@@ -29,6 +29,11 @@ type Engine struct {
 	healthCancel     context.CancelFunc
 }
 
+var tunnelProbeFallbackURLs = []string{
+	"https://connectivitycheck.gstatic.com/generate_204",
+	"https://www.msftconnecttest.com/connecttest.txt",
+}
+
 func NewEngine() *Engine {
 	return &Engine{status: model.ConnectionStatus{State: model.StateStopped}}
 }
@@ -170,10 +175,40 @@ func probeThroughTunnel(ctx context.Context, options StartOptions) error {
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
-		Timeout: 5 * time.Second, Transport: transport,
+		Transport:     transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, options.Settings.LatencyTestURL, nil)
+	probeURLs := make([]string, 0, 1+len(tunnelProbeFallbackURLs))
+	seen := make(map[string]struct{}, 1+len(tunnelProbeFallbackURLs))
+	for _, probeURL := range append([]string{options.Settings.LatencyTestURL}, tunnelProbeFallbackURLs...) {
+		if _, exists := seen[probeURL]; exists {
+			continue
+		}
+		seen[probeURL] = struct{}{}
+		probeURLs = append(probeURLs, probeURL)
+	}
+
+	var lastErr error
+	for _, probeURL := range probeURLs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := probeURLThroughTunnel(attemptCtx, client, probeURL)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no connectivity check URLs configured")
+	}
+	return fmt.Errorf("all tunnel connectivity checks failed: %w", lastErr)
+}
+
+func probeURLThroughTunnel(ctx context.Context, client *http.Client, probeURL string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 	if err != nil {
 		return err
 	}
@@ -182,7 +217,11 @@ func probeThroughTunnel(ctx context.Context, options StartOptions) error {
 		return err
 	}
 	response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 400 {
+	// A response below 500 proves that the request reached an HTTP service.
+	// In particular, access-controlled probe endpoints may legitimately return
+	// 401 or 403 for some server exit IPs. Proxy-generated 5xx responses still
+	// indicate that the outbound tunnel could not complete the request.
+	if response.StatusCode >= 500 {
 		return fmt.Errorf("health endpoint returned HTTP %d", response.StatusCode)
 	}
 	return nil

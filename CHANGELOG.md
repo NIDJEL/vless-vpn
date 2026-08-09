@@ -9,6 +9,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - Connection startup and health monitoring no longer reject a working tunnel solely because one connectivity-check endpoint is blocked or returns an access-control response.
+- Updated gRPC to 1.82.1 to address GO-2026-6061 reported by the release audit.
 
 ## [1.2.1] - 2026-07-26
 

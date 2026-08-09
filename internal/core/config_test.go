@@ -2,10 +2,23 @@ package core
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/NIDJEL/vless-vpn/internal/model"
 )
+
+func TestRealityUsesXrayCompatibleSingBox(t *testing.T) {
+	module, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const requiredReplacement = "replace github.com/sagernet/sing-box => github.com/NIDJEL/sing-box v1.13.12-nidjel.1"
+	if !strings.Contains(string(module), requiredReplacement) {
+		t.Fatal("the Xray-compatible sing-box replacement is missing")
+	}
+}
 
 func baseOptions(profile model.Profile) StartOptions {
 	settings := model.DefaultSettings()

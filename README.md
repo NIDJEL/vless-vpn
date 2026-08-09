@@ -87,9 +87,9 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
 
 Скрипт не перезаписывает работающий VPN и создаёт версионные файлы:
 
-- `build/bin/VlessVPN-v1.2.2.exe`
-- `build/bin/VlessVPN-portable-v1.2.2-x64.zip`
-- `build/bin/VlessVPN-Setup-v1.2.2-x64.exe`, если установлен NSIS
+- `build/bin/VlessVPN-v1.2.3.exe`
+- `build/bin/VlessVPN-portable-v1.2.3-x64.zip`
+- `build/bin/VlessVPN-Setup-v1.2.3-x64.exe`, если установлен NSIS
 
 Проверки вручную:
 

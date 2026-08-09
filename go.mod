@@ -1,5 +1,8 @@
 module github.com/NIDJEL/vless-vpn
 
+// Xray 26.3.27+ servers reject the legacy REALITY client version announced by upstream sing-box.
+replace github.com/sagernet/sing-box => github.com/NIDJEL/sing-box v1.13.12-nidjel.1
+
 go 1.26.0
 
 toolchain go1.26.5

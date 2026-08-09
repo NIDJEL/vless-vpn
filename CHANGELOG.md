@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.2.3] - 2026-08-09
+
+### Fixed
+
+- Restored VLESS REALITY connectivity with Xray servers that enforce the 26.3.27 minimum client version.
+
 ## [1.2.2] - 2026-08-09
 
 ### Fixed

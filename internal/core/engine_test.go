@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,15 +19,32 @@ func TestHealthStateTransitions(t *testing.T) {
 	engine := NewEngine()
 	engine.instance = &box.Box{}
 	engine.status = model.ConnectionStatus{State: model.StateRunning}
-	engine.recordHealth(false, errors.New("probe failed"))
+	engine.recordHealth(errors.New("probe failed"))
 	status := engine.Status()
-	if status.State != model.StateDegraded || status.LastError == "" {
-		t.Fatalf("expected degraded state, got %#v", status)
+	if status.State != model.StateRunning || status.LastError != "" {
+		t.Fatalf("one failed cycle must be tolerated, got %#v", status)
 	}
-	engine.recordHealth(true, nil)
+	engine.recordHealth(errors.New("probe failed again"))
+	status = engine.Status()
+	if status.State != model.StateDegraded || status.LastError == "" {
+		t.Fatalf("expected confirmed degraded state, got %#v", status)
+	}
+	engine.recordHealth(nil)
 	status = engine.Status()
 	if status.State != model.StateRunning || status.LastError != "" {
 		t.Fatalf("expected recovered state, got %#v", status)
+	}
+}
+
+func TestHealthProbeFailureDoesNotOverrideRecentTraffic(t *testing.T) {
+	engine := NewEngine()
+	engine.instance = &box.Box{}
+	engine.status = model.ConnectionStatus{State: model.StateRunning}
+	engine.lastTrafficAt = time.Now()
+	engine.recordHealth(errors.New("blocked synthetic endpoint"))
+	engine.recordHealth(errors.New("blocked synthetic endpoint"))
+	if status := engine.Status(); status.State != model.StateRunning || status.LastError != "" {
+		t.Fatalf("live traffic was incorrectly marked degraded: %#v", status)
 	}
 }
 
@@ -139,5 +157,69 @@ func TestProbeThroughTunnelUsesFallbackEndpoint(t *testing.T) {
 	defer cancel()
 	if err := probeThroughTunnel(ctx, options); err != nil {
 		t.Fatalf("fallback endpoint was not used: %v", err)
+	}
+}
+
+func TestTunnelHealthCycleRecoversAfterNetworkReset(t *testing.T) {
+	probeCalls := 0
+	resetCalls := 0
+	err := checkTunnelHealthCycle(
+		context.Background(),
+		StartOptions{},
+		func(context.Context, StartOptions) error {
+			probeCalls++
+			if probeCalls == 1 {
+				return errors.New("stale connection")
+			}
+			return nil
+		},
+		func() bool {
+			resetCalls++
+			return true
+		},
+	)
+	if err != nil {
+		t.Fatalf("health cycle did not recover: %v", err)
+	}
+	if probeCalls != 2 || resetCalls != 1 {
+		t.Fatalf("probe calls = %d, reset calls = %d; want 2 and 1", probeCalls, resetCalls)
+	}
+}
+
+func TestTunnelHealthCycleReportsFailedRetry(t *testing.T) {
+	probeCalls := 0
+	err := checkTunnelHealthCycle(
+		context.Background(),
+		StartOptions{},
+		func(context.Context, StartOptions) error {
+			probeCalls++
+			return errors.New("unreachable")
+		},
+		func() bool { return true },
+	)
+	if err == nil || !strings.Contains(err.Error(), "retry after network reset failed") {
+		t.Fatalf("unexpected health error: %v", err)
+	}
+	if probeCalls != 2 {
+		t.Fatalf("probe calls = %d, want 2", probeCalls)
+	}
+}
+
+func TestTunnelHealthCycleDoesNotResetWorkingPath(t *testing.T) {
+	resetCalls := 0
+	err := checkTunnelHealthCycle(
+		context.Background(),
+		StartOptions{},
+		func(context.Context, StartOptions) error { return nil },
+		func() bool {
+			resetCalls++
+			return true
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resetCalls != 0 {
+		t.Fatalf("working path was reset %d time(s)", resetCalls)
 	}
 }

@@ -6,6 +6,7 @@ import type {
   Profile,
   ProfileSummary,
   RunningApplication,
+  InstalledBrowser,
   Settings,
   Subscription,
 } from "./types";
@@ -18,6 +19,10 @@ let settings: Settings = {
   strictRoute: true,
   bypassRussianServices: true,
   directApps: [],
+  vpnApps: [],
+  appRoutingMode: "all_vpn",
+  localProxyPort: 20809,
+  localDirectProxyPort: 20810,
   launchAtLogin: false,
   autoConnect: false,
   minimizeToTray: true,
@@ -49,11 +54,12 @@ let diagnostics: DiagnosticEntry[] = [
   { time: new Date().toISOString(), level: "info", message: "Development preview uses local sample data" },
 ];
 const runningApplications: RunningApplication[] = [
-  { name: "chrome.exe", title: "GitHub · Google Chrome", path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" },
-  { name: "Telegram.exe", title: "Telegram", path: "C:\\Users\\Demo\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe" },
-  { name: "Code.exe", title: "vless-vpn — Visual Studio Code", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe" },
-  { name: "Spotify.exe", title: "Spotify Premium", path: "C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe" },
+  { name: "chrome.exe", title: "GitHub · Google Chrome", path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", pids: [120, 121, 122], processCount: 3, hasWindow: true },
+  { name: "Telegram.exe", title: "Telegram", path: "C:\\Users\\Demo\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe", pids: [220], processCount: 1, hasWindow: true },
+  { name: "Code.exe", title: "vless-vpn — Visual Studio Code", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe", pids: [320, 321], processCount: 2, hasWindow: true },
+  { name: "Spotify.exe", title: "Spotify Premium", path: "C:\\Users\\Demo\\AppData\\Roaming\\Spotify\\Spotify.exe", pids: [420], processCount: 1, hasWindow: true },
 ];
+const installedBrowsers: InstalledBrowser[] = [{ id: "chrome", name: "Google Chrome", path: runningApplications[0].path }];
 
 const summary = (profile: Profile): ProfileSummary => ({
   id: profile.id, name: profile.name, protocol: profile.protocol, server: profile.server, port: profile.port,
@@ -63,7 +69,7 @@ const clone = <T,>(value: T): T => structuredClone(value);
 
 export const mockAPI: AppAPI = {
   async Bootstrap(): Promise<BootstrapData> {
-    return clone({ version: "1.2.3-dev", profiles: profiles.map(summary), subscriptions, settings, status });
+    return clone({ version: "1.3.1-dev", profiles: profiles.map(summary), subscriptions, settings, status });
   },
   async ListProfiles() { return clone(profiles.map(summary)); },
   async GetProfile(id) {
@@ -104,7 +110,7 @@ export const mockAPI: AppAPI = {
     return { subscriptionId: id, profiles: profiles.filter((item) => item.sourceId === id).map(summary), refreshedAt: new Date().toISOString() };
   },
   async Connect(profileId, mode) {
-    status = { state: "connected", activeProfileId: profileId, mode: mode as Settings["mode"], since: new Date().toISOString(), stats: emptyStats() };
+    status = { state: "connected", activeProfileId: profileId, mode: mode as Settings["mode"], since: new Date().toISOString(), proxyPort: 20809, directProxyPort: 20810, stats: emptyStats() };
     return clone(status);
   },
   async Disconnect() { status = { state: "stopped", stats: emptyStats() }; return clone(status); },
@@ -113,6 +119,9 @@ export const mockAPI: AppAPI = {
   async GetSettings() { return clone(settings); },
   async SaveSettings(next) { settings = clone(next); return clone(settings); },
   async ListRunningApplications() { return clone(runningApplications); },
+  async ListInstalledBrowsers() { return clone(installedBrowsers); },
+  async LaunchVPNBrowser() {},
+  async LaunchBrowserWorkspace() {},
   async SelectDirectApplication() { return "C:\\Program Files\\Example\\Example.exe"; },
   async GetDiagnostics() { return clone(diagnostics); },
   async ClearDiagnostics() { diagnostics = []; },

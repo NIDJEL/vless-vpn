@@ -47,6 +47,12 @@ func ParseURI(raw string) (model.Profile, error) {
 	if transport == "gun" {
 		transport = model.TransportGRPC
 	}
+	if transport == "h2" {
+		transport = model.TransportHTTP
+	}
+	if transport == "http-upgrade" || transport == "http_upgrade" {
+		transport = model.TransportHTTPUpgrade
+	}
 	security := strings.ToLower(query.Get("security"))
 	if security == "" && query.Get("pbk") != "" {
 		security = model.SecurityReality

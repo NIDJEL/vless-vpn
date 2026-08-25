@@ -5,7 +5,7 @@ replace github.com/sagernet/sing-box => github.com/NIDJEL/sing-box v1.13.12-nidj
 
 go 1.26.0
 
-toolchain go1.26.5
+toolchain go1.26.6
 
 require (
 	github.com/Microsoft/go-winio v0.6.2

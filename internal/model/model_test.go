@@ -12,6 +12,11 @@ func TestSettingsValidation(t *testing.T) {
 		t.Fatal("plain HTTP DoH URL was accepted")
 	}
 	settings = DefaultSettings()
+	settings.LocalDirectProxyPort = settings.LocalProxyPort
+	if err := settings.Validate(); err == nil {
+		t.Fatal("duplicate local browser proxy ports were accepted")
+	}
+	settings = DefaultSettings()
 	settings.LatencyTestURL = "file:///tmp/probe"
 	if err := settings.Validate(); err == nil {
 		t.Fatal("non-HTTP latency URL was accepted")
@@ -45,6 +50,23 @@ func TestSettingsNormalizeConnectionModeAndDirectApps(t *testing.T) {
 	settings.Normalize()
 	if settings.Mode != ModeSystemProxy {
 		t.Fatalf("unsupported mode was not reset: %q", settings.Mode)
+	}
+}
+
+func TestSettingsNormalizeApplicationRouting(t *testing.T) {
+	settings := DefaultSettings()
+	if settings.AppRoutingMode != AppRoutingAllVPN || settings.LocalProxyPort != 20809 || settings.LocalDirectProxyPort != 20810 {
+		t.Fatalf("unexpected routing defaults: %#v", settings)
+	}
+	settings.AppRoutingMode = AppRoutingSelectedVPN
+	settings.DirectApps = []string{`C:\Apps\browser.exe`}
+	settings.VPNApps = []string{`c:\apps\BROWSER.EXE`, `C:\Apps\game.exe`}
+	settings.Normalize()
+	if len(settings.DirectApps) != 0 || len(settings.VPNApps) != 2 {
+		t.Fatalf("selected VPN rules were not preferred: %#v", settings)
+	}
+	if err := settings.Validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 

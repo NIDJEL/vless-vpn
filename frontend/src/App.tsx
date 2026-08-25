@@ -8,6 +8,7 @@ import type {
   BootstrapData,
   ConnectionMode,
   ConnectionStatus,
+  InstalledBrowser,
   LatencyResult,
   Profile,
   ProfileSummary,
@@ -16,7 +17,8 @@ import type {
   Subscription,
 } from "./types";
 
-type Tab = "overview" | "profiles" | "settings";
+type Tab = "overview" | "profiles" | "apps" | "settings";
+type AppsPanel = "processes" | "browser";
 type ModalName = "none" | "profile" | "subscription" | "application";
 
 const emptyStats = { uploadRate: 0, downloadRate: 0, uploadTotal: 0, downloadTotal: 0, connections: 0 };
@@ -39,6 +41,11 @@ function App() {
   const [runningApplications, setRunningApplications] = useState<RunningApplication[]>([]);
   const [applicationSearch, setApplicationSearch] = useState("");
   const [applicationsLoading, setApplicationsLoading] = useState(false);
+  const [appsPanel, setAppsPanel] = useState<AppsPanel>("processes");
+  const [showAllProcesses, setShowAllProcesses] = useState(false);
+  const [installedBrowsers, setInstalledBrowsers] = useState<InstalledBrowser[]>([]);
+  const [selectedBrowserId, setSelectedBrowserId] = useState("");
+  const [browserURLs, setBrowserURLs] = useState("");
   const [latencies, setLatencies] = useState<Record<string, LatencyResult>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -68,6 +75,14 @@ function App() {
     const timer = window.setInterval(() => api().GetStatus().then(setStatus).catch(() => undefined), 1000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (tab !== "apps") return;
+    void loadRunningApplications();
+    api().ListInstalledBrowsers().then((items) => {
+      setInstalledBrowsers(items);
+      setSelectedBrowserId((current) => current || items[0]?.id || "");
+    }).catch(showError);
+  }, [tab, showError]);
 
   const connectionLabel = status.state === "connected" ? t("connected")
     : status.state === "degraded" ? t("degraded")
@@ -170,13 +185,26 @@ function App() {
     try {
       const results = await api().TestLatency(ids);
       setLatencies((current) => ({ ...current, ...Object.fromEntries(results.map((item) => [item.profileId, item])) }));
+      return results;
     } catch (error) {
       setLatencies((current) => ({
         ...current,
         ...Object.fromEntries(ids.map((profileId) => [profileId, { profileId, ms: 0, status: "error" }])),
       }));
       showError(error);
+      return [];
     } finally { setBusy(false); }
+  }
+
+  async function selectBestProfile() {
+    const results = await testLatency(profiles.map((profile) => profile.id));
+    const best = results.filter((item) => item.status === "ok" && (item.ms ?? 0) > 0).sort((left, right) => (left.ms ?? Infinity) - (right.ms ?? Infinity))[0];
+    if (!best) {
+      setNotice({ kind: "error", text: t("noWorkingProfiles") });
+      return;
+    }
+    setSelectedId(best.profileId);
+    setNotice({ kind: "ok", text: `${t("smartSelected")}: ${Math.round(best.ms ?? 0)} ms` });
   }
 
   async function saveSettings(next: Settings): Promise<boolean> {
@@ -232,6 +260,35 @@ function App() {
     await saveSettings({ ...settings, directApps: settings.directApps.filter((item) => item !== application) });
   }
 
+  async function setApplicationRoute(application: string, route: "default" | "direct" | "vpn") {
+    if (!settings || running || changing) return;
+    const without = (items: string[]) => items.filter((item) => item.toLocaleLowerCase() !== application.toLocaleLowerCase());
+    const directApps = without(settings.directApps);
+    const vpnApps = without(settings.vpnApps);
+    if (route === "direct") directApps.push(application);
+    if (route === "vpn") vpnApps.push(application);
+    const saved = await saveSettings({ ...settings, mode: "tun", directApps, vpnApps });
+    if (saved) setNotice({ kind: "ok", text: t("appsSavedReconnect") });
+  }
+
+  function applicationRoute(application: string): "default" | "direct" | "vpn" {
+    if (settings?.directApps.some((item) => item.toLocaleLowerCase() === application.toLocaleLowerCase())) return "direct";
+    if (settings?.vpnApps.some((item) => item.toLocaleLowerCase() === application.toLocaleLowerCase())) return "vpn";
+    return "default";
+  }
+
+  async function launchBrowserWorkspace(route: "vpn" | "direct") {
+    if (!selectedBrowserId || !running) {
+      setNotice({ kind: "error", text: t("connectBrowserFirst") });
+      return;
+    }
+    setBusy(true);
+    try {
+      await api().LaunchBrowserWorkspace(selectedBrowserId, browserURLs.split(/\r?\n/).map((item) => item.trim()).filter(Boolean), route);
+      setNotice({ kind: "ok", text: t(route === "vpn" ? "browserOpened" : "directBrowserOpened") });
+    } catch (error) { showError(error); } finally { setBusy(false); }
+  }
+
   if (!data || !settings) return <div className="splash"><span>Vless VPN</span></div>;
 
   return (
@@ -267,13 +324,61 @@ function App() {
         {tab === "profiles" && (
           <section className="page">
             <PageHeader title={t("profiles")} actions={<button className="primary" onClick={importFromClipboard} disabled={busy}>＋ {t("clipboardAdd")}</button>} />
-            <div className="compact-actions"><button className="ghost" onClick={() => testLatency(profiles.map((profile) => profile.id))} disabled={!profiles.length || busy}>{t("pingAll")}</button><button className="ghost" onClick={() => openProfile()}>{t("addManually")}</button></div>
+            <div className="compact-actions"><button className="ghost" onClick={() => void selectBestProfile()} disabled={!profiles.length || busy}>{t("smartSelect")}</button><button className="ghost" onClick={() => testLatency(profiles.map((profile) => profile.id))} disabled={!profiles.length || busy}>{t("pingAll")}</button><button className="ghost" onClick={() => openProfile()}>{t("addManually")}</button></div>
             {profiles.length === 0 ? <EmptyState text={t("clipboardHint")} action={t("clipboardAdd")} onAction={importFromClipboard} /> : <div className="profile-list">
               {profiles.map((profile) => <ProfileRow key={profile.id} profile={profile} active={status.activeProfileId === profile.id} selected={selectedId === profile.id} latency={latencies[profile.id]} t={t} onSelect={() => setSelectedId(profile.id)} onEdit={() => openProfile(profile.id)} onDelete={() => deleteProfile(profile.id)} onPing={() => testLatency([profile.id])} />)}
             </div>}
             <div className="section-heading"><h2>{t("subscriptions")}</h2><span>{subscriptions.length}</span></div>
             {subscriptions.length === 0 ? <p className="section-empty">{t("noSubscriptions")}</p> : <div className="subscription-list">
               {subscriptions.map((item) => <article key={item.id} className="subscription-card"><div className="grow"><h3>{item.name}</h3><p className={item.lastError ? "danger" : ""}>{item.lastError || (item.lastRefresh ? `${t("updated")}: ${new Date(item.lastRefresh).toLocaleString(settings.locale)}` : t("never"))}</p></div><div className="row-actions"><button aria-label={t("refresh")} title={t("refresh")} onClick={() => refreshSubscription(item.id)}>↻</button><button aria-label={t("edit")} title={t("edit")} onClick={() => openSubscription(item.id)}>✎</button><button aria-label={t("delete")} title={t("delete")} className="danger" onClick={() => deleteSubscription(item.id)}>×</button></div></article>)}
+            </div>}
+          </section>
+        )}
+
+        {tab === "apps" && (
+          <section className="page apps-page">
+            <PageHeader title={t("apps")} actions={<button className={`application-refresh ${applicationsLoading ? "loading" : ""}`} disabled={applicationsLoading} onClick={() => void loadRunningApplications()} aria-label={t("refreshApplications")}><span>↻</span></button>} />
+            <div className="apps-panel-switch">
+              <button className={appsPanel === "processes" ? "active" : ""} onClick={() => setAppsPanel("processes")}>{t("apps")}</button>
+              <button className={appsPanel === "browser" ? "active" : ""} onClick={() => setAppsPanel("browser")}>{t("browserWorkspace")}</button>
+            </div>
+
+            {appsPanel === "processes" && <>
+              <div className="routing-modes">
+                <button className={settings.appRoutingMode === "all_vpn" ? "active" : ""} disabled={running || changing} onClick={() => saveSettings({ ...settings, mode: "tun", appRoutingMode: "all_vpn" })}>
+                  <strong>{t("routingAllVPN")}</strong><small>{t("routingAllVPNHint")}</small>
+                </button>
+                <button className={settings.appRoutingMode === "selected_vpn" ? "active" : ""} disabled={running || changing} onClick={() => saveSettings({ ...settings, mode: "tun", appRoutingMode: "selected_vpn" })}>
+                  <strong>{t("routingSelectedVPN")}</strong><small>{t("routingSelectedVPNHint")}</small>
+                </button>
+              </div>
+              {running || changing ? <p className="route-lock-hint">{t("disconnectToEdit")}</p> : null}
+              <div className="application-picker-toolbar apps-toolbar">
+                <label className="application-search"><span>⌕</span><input value={applicationSearch} onChange={(event) => setApplicationSearch(event.target.value)} placeholder={t("searchApplications")} /></label>
+                <div className="process-filter"><button className={!showAllProcesses ? "active" : ""} onClick={() => setShowAllProcesses(false)}>{t("visibleApps")}</button><button className={showAllProcesses ? "active" : ""} onClick={() => setShowAllProcesses(true)}>{t("allProcesses")}</button></div>
+              </div>
+              <div className="process-list" aria-busy={applicationsLoading}>
+                {applicationsLoading ? <div className="application-picker-empty"><span className="application-loader" />{t("loadingApplications")}</div> : runningApplications
+                  .filter((application) => showAllProcesses || application.hasWindow)
+                  .filter((application) => !applicationSearch.trim() || `${application.name} ${application.title} ${application.path} ${application.pids.join(" ")}`.toLocaleLowerCase().includes(applicationSearch.trim().toLocaleLowerCase()))
+                  .map((application) => <article className="process-card" key={application.path}>
+                    <ApplicationIcon application={application} />
+                    <div className="process-copy"><strong>{application.name.replace(/\.exe$/i, "")}</strong><span>{application.title || t("noAppTitle")}</span><small>{application.path}</small><em>PID {application.pids.slice(0, 4).join(", ")}{application.pids.length > 4 ? "…" : ""} · {application.processCount} {t("processCount")}</em></div>
+                    <div className="route-choice">
+                      {(["default", "direct", "vpn"] as const).map((route) => <button key={route} className={applicationRoute(application.path) === route ? `active ${route}` : route} disabled={running || changing} onClick={() => void setApplicationRoute(application.path, route)}>{route === "default" ? t("appDefault") : route === "direct" ? t("appDirect") : t("appVPN")}</button>)}
+                    </div>
+                  </article>)}
+              </div>
+            </>}
+
+            {appsPanel === "browser" && <div className="browser-workspace-card">
+              <div className="browser-workspace-hero"><span>◎</span><div><h2>{t("browserWorkspace")}</h2><p>{t("browserWorkspaceHint")}</p></div></div>
+              {installedBrowsers.length === 0 ? <p className="section-empty">{t("noBrowsers")}</p> : <div className="browser-grid">{installedBrowsers.map((browser) => <button className={selectedBrowserId === browser.id ? "selected" : ""} key={browser.id} onClick={() => setSelectedBrowserId(browser.id)}><ApplicationIcon application={browser} /><span><strong>{browser.name}</strong><small>{browser.path}</small></span></button>)}</div>}
+              <label className="browser-urls"><span>{t("browserURLs")}</span><textarea value={browserURLs} onChange={(event) => setBrowserURLs(event.target.value)} placeholder={"https://www.twitch.tv/\nhttps://browserleaks.com/ip"} /></label>
+              <div className="browser-launches">
+                <button className="primary browser-launch" disabled={busy || !running || !selectedBrowserId} onClick={() => void launchBrowserWorkspace("vpn")}>{running ? t("openVPNBrowser") : t("connectBrowserFirst")}</button>
+                <button className="direct-browser-button browser-launch" disabled={busy || !running || !selectedBrowserId} onClick={() => void launchBrowserWorkspace("direct")}>{running ? t("openDirectBrowser") : t("connectBrowserFirst")}</button>
+              </div>
             </div>}
           </section>
         )}
@@ -296,25 +401,12 @@ function App() {
               <SettingToggle label={t("minimize")} checked={settings.minimizeToTray} onChange={(value) => saveSettings({ ...settings, minimizeToTray: value })} />
               <div className="setting-row"><div><strong>{t("language")}</strong><small>Русский / English</small></div><LocaleSwitch settings={settings} onSave={saveSettings} /></div>
             </div>
-            <div className="direct-apps-heading">
-              <div><h2>{t("directApps")}</h2><p>{running || changing ? t("disconnectToEdit") : t("directAppsHint")}</p></div>
-              <button className="ghost" disabled={running || changing} onClick={openApplicationPicker}>＋ {t("addApplication")}</button>
-            </div>
-            <div className="settings-card direct-apps-card">
-              {settings.directApps.length === 0
-                ? <p className="direct-apps-empty">{t("noDirectApps")}</p>
-                : settings.directApps.map((application) => <div className="direct-app-row" key={application}>
-                  <div className="direct-app-icon">↗</div>
-                  <div className="grow"><strong>{applicationName(application)}</strong><small>{application}</small></div>
-                  <button className="direct-app-remove" aria-label={t("removeApplication")} title={t("removeApplication")} disabled={running || changing} onClick={() => removeDirectApplication(application)}>×</button>
-                </div>)}
-            </div>
           </section>
         )}
       </main>
 
       <nav className="bottom-nav" aria-label="Navigation">
-        {(["overview", "profiles", "settings"] as Tab[]).map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{t(item)}</button>)}
+        {(["overview", "profiles", "apps", "settings"] as Tab[]).map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{t(item)}</button>)}
       </nav>
 
       {modal !== "none" && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal("none"); }}>
@@ -331,6 +423,12 @@ function App() {
 function PageHeader({ title, actions }: { title: string; actions?: React.ReactNode }) { return <header className="page-header"><h1>{title}</h1>{actions && <div className="header-actions">{actions}</div>}</header>; }
 function EmptyState({ text, action, onAction }: { text: string; action: string; onAction: () => void }) { return <div className="empty-state"><div className="empty-glyph">＋</div><p>{text}</p><button className="primary" onClick={onAction}>{action}</button></div>; }
 function CountryFlag({ profile }: { profile?: Pick<ProfileSummary, "name" | "server"> }) { const code = profile ? profileCountryCode(profile) : undefined; return code ? <span className={`fi fi-${code.toLowerCase()}`} role="img" aria-label={code} /> : <span aria-label="Unknown country">🌐</span>; }
+
+function ApplicationIcon({ application }: { application: Pick<RunningApplication, "name" | "icon"> }) {
+  return application.icon
+    ? <img className="application-real-icon" src={application.icon} alt="" />
+    : <span className="application-picker-icon">{applicationInitial(application.name)}</span>;
+}
 
 function ApplicationPicker({ applications, directApps, search, loading, t, onSearch, onRefresh, onSelect }: {
   applications: RunningApplication[];
@@ -361,7 +459,7 @@ function ApplicationPicker({ applications, directApps, search, loading, t, onSea
           : visibleApplications.map((application) => {
             const alreadyAdded = added.has(application.path.toLocaleLowerCase());
             return <button className="application-picker-row" key={application.path} disabled={alreadyAdded} onClick={() => onSelect(application.path)}>
-              <span className="application-picker-icon">{applicationInitial(application.name)}</span>
+              <ApplicationIcon application={application} />
               <span className="application-picker-copy">
                 <strong>{application.name}</strong>
                 <span>{application.title}</span>
@@ -382,9 +480,10 @@ function ProfileForm({ profile, onChange, t }: { profile: Profile; onChange: (va
   const update = <K extends keyof Profile>(key: K, value: Profile[K]) => onChange({ ...profile, [key]: value });
   return <div className="form-grid"><SelectField label={t("protocol")} value={profile.protocol} options={["vless", "socks5"]} onChange={(value) => update("protocol", value as Profile["protocol"])} /><Field label={t("profileName")} value={profile.name} onChange={(value) => update("name", value)} /><Field label={t("server")} value={profile.server} onChange={(value) => update("server", value)} /><Field label={t("port")} value={String(profile.port)} type="number" onChange={(value) => update("port", Number(value))} />
     {profile.protocol === "socks5" ? <><Field label={t("username")} value={profile.username ?? ""} onChange={(value) => update("username", value)} wide /><Field label={t("password")} value={profile.password ?? ""} type="password" onChange={(value) => update("password", value)} wide /></> : <><Field label={t("uuid")} value={profile.userId} onChange={(value) => update("userId", value)} wide />
-    <SelectField label={t("transport")} value={profile.transport} options={["tcp", "ws", "grpc"]} onChange={(value) => update("transport", value as Profile["transport"])} /><SelectField label={t("security")} value={profile.security} options={["reality", "tls"]} onChange={(value) => update("security", value as Profile["security"])} /><Field label={t("sni")} value={profile.sni ?? ""} onChange={(value) => update("sni", value)} /><Field label={t("fingerprint")} value={profile.fingerprint ?? "chrome"} onChange={(value) => update("fingerprint", value)} />
+    <SelectField label={t("transport")} value={profile.transport} options={["tcp", "http", "httpupgrade", "ws", "grpc"]} onChange={(value) => update("transport", value as Profile["transport"])} /><SelectField label={t("security")} value={profile.security} options={["reality", "tls"]} onChange={(value) => update("security", value as Profile["security"])} /><Field label={t("sni")} value={profile.sni ?? ""} onChange={(value) => update("sni", value)} /><Field label={t("fingerprint")} value={profile.fingerprint ?? "chrome"} onChange={(value) => update("fingerprint", value)} />
     {profile.security === "reality" && <><Field label={t("publicKey")} value={profile.realityPublicKey ?? ""} onChange={(value) => update("realityPublicKey", value)} wide /><Field label={t("shortId")} value={profile.realityShortId ?? ""} onChange={(value) => update("realityShortId", value)} /><Field label={t("flow")} value={profile.flow ?? ""} onChange={(value) => update("flow", value)} /></>}
     {profile.transport === "ws" && <><Field label={t("host")} value={profile.host ?? ""} onChange={(value) => update("host", value)} /><Field label={t("path")} value={profile.path ?? "/"} onChange={(value) => update("path", value)} /></>}
+    {(profile.transport === "http" || profile.transport === "httpupgrade") && <><Field label={t("host")} value={profile.host ?? ""} onChange={(value) => update("host", value)} /><Field label={t("path")} value={profile.path ?? "/"} onChange={(value) => update("path", value)} /></>}
     {profile.transport === "grpc" && <Field label={t("serviceName")} value={profile.serviceName ?? ""} onChange={(value) => update("serviceName", value)} wide />}
     <Field label={t("alpn")} value={(profile.alpn ?? []).join(", ")} onChange={(value) => update("alpn", value.split(",").map((item) => item.trim()).filter(Boolean))} wide />
     <label className="check-field wide"><input type="checkbox" checked={profile.allowInsecure ?? false} onChange={(event) => update("allowInsecure", event.target.checked)} /><span>{t("allowInsecure")}</span></label></>}

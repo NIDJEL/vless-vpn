@@ -14,7 +14,7 @@ import (
 
 const (
 	gwOwner        = 4
-	gwlExStyle     = ^uintptr(19) // -20 as uintptr for GetWindowLongPtrW.
+	gwlExStyle     = ^uintptr(19)
 	wsExToolWindow = 0x00000080
 	dwmwaCloaked   = 14
 )
@@ -30,23 +30,69 @@ var (
 	procRunningDwmGetWindowAttribute  = runningAppsDWMAPI.NewProc("DwmGetWindowAttribute")
 )
 
-// RunningApplication describes an executable that owns a visible top-level
-// window on the current Windows desktop.
 type RunningApplication struct {
-	Name  string `json:"name"`
-	Title string `json:"title"`
-	Path  string `json:"path"`
+	Name         string   `json:"name"`
+	Title        string   `json:"title"`
+	Path         string   `json:"path"`
+	Icon         string   `json:"icon,omitempty"`
+	PIDs         []uint32 `json:"pids"`
+	ProcessCount int      `json:"processCount"`
+	HasWindow    bool     `json:"hasWindow"`
 }
 
-// ListRunningApplications returns launchable executables for the applications
-// the user can currently see. Background services and utility windows are
-// intentionally excluded.
 func ListRunningApplications() ([]RunningApplication, error) {
+	titles, err := visibleWindowTitles()
+	if err != nil {
+		return nil, err
+	}
 	applications := make(map[string]RunningApplication)
 	currentPID := uint32(os.Getpid())
 	currentExecutable, _ := os.Executable()
 	currentExecutable = filepath.Clean(currentExecutable)
 
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		processID := entry.ProcessID
+		if processID == 0 || processID == currentPID {
+			continue
+		}
+		executable, queryErr := processExecutable(processID)
+		if queryErr != nil || executable == "" || strings.EqualFold(executable, currentExecutable) {
+			continue
+		}
+		addRunningApplication(applications, titles[processID], executable, processID)
+	}
+	if err != nil && err != windows.ERROR_NO_MORE_FILES {
+		return nil, err
+	}
+
+	result := make([]RunningApplication, 0, len(applications))
+	for _, application := range applications {
+		sort.Slice(application.PIDs, func(i, j int) bool { return application.PIDs[i] < application.PIDs[j] })
+		application.ProcessCount = len(application.PIDs)
+		application.Icon = executableIconDataURL(application.Path)
+		result = append(result, application)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].HasWindow != result[j].HasWindow {
+			return result[i].HasWindow
+		}
+		left, right := strings.ToLower(result[i].Name), strings.ToLower(result[j].Name)
+		if left == right {
+			return strings.ToLower(result[i].Path) < strings.ToLower(result[j].Path)
+		}
+		return left < right
+	})
+	return result, nil
+}
+
+func visibleWindowTitles() (map[uint32]string, error) {
+	titles := make(map[uint32]string)
 	callback := windows.NewCallback(func(window uintptr, _ uintptr) uintptr {
 		if !windows.IsWindowVisible(windows.HWND(window)) || isOwnedOrToolWindow(window) || isCloakedWindow(window) {
 			return 1
@@ -55,35 +101,19 @@ func ListRunningApplications() ([]RunningApplication, error) {
 		if title == "" {
 			return 1
 		}
-
 		var processID uint32
 		procRunningGetWindowThreadProcess.Call(window, uintptr(unsafe.Pointer(&processID)))
-		if processID == 0 || processID == currentPID {
-			return 1
+		if processID != 0 {
+			if _, exists := titles[processID]; !exists {
+				titles[processID] = title
+			}
 		}
-		executable, err := processExecutable(processID)
-		if err != nil || executable == "" || strings.EqualFold(executable, currentExecutable) {
-			return 1
-		}
-		addRunningApplication(applications, title, executable)
 		return 1
 	})
 	if err := windows.EnumWindows(callback, nil); err != nil {
 		return nil, err
 	}
-
-	result := make([]RunningApplication, 0, len(applications))
-	for _, application := range applications {
-		result = append(result, application)
-	}
-	sort.Slice(result, func(i, j int) bool {
-		left, right := strings.ToLower(result[i].Name), strings.ToLower(result[j].Name)
-		if left == right {
-			return strings.ToLower(result[i].Title) < strings.ToLower(result[j].Title)
-		}
-		return left < right
-	})
-	return result, nil
+	return titles, nil
 }
 
 func isOwnedOrToolWindow(window uintptr) bool {
@@ -97,12 +127,7 @@ func isOwnedOrToolWindow(window uintptr) bool {
 
 func isCloakedWindow(window uintptr) bool {
 	var cloaked uint32
-	result, _, _ := procRunningDwmGetWindowAttribute.Call(
-		window,
-		dwmwaCloaked,
-		uintptr(unsafe.Pointer(&cloaked)),
-		unsafe.Sizeof(cloaked),
-	)
+	result, _, _ := procRunningDwmGetWindowAttribute.Call(window, dwmwaCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked))
 	return result == 0 && cloaked != 0
 }
 
@@ -112,11 +137,7 @@ func windowTitle(window uintptr) string {
 		return ""
 	}
 	buffer := make([]uint16, length+1)
-	copied, _, _ := procRunningGetWindowTextW.Call(
-		window,
-		uintptr(unsafe.Pointer(&buffer[0])),
-		uintptr(len(buffer)),
-	)
+	copied, _, _ := procRunningGetWindowTextW.Call(window, uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)))
 	if copied == 0 {
 		return ""
 	}
@@ -129,7 +150,6 @@ func processExecutable(processID uint32) (string, error) {
 		return "", err
 	}
 	defer windows.CloseHandle(process)
-
 	buffer := make([]uint16, 32768)
 	size := uint32(len(buffer))
 	if err := windows.QueryFullProcessImageName(process, 0, &buffer[0], &size); err != nil {
@@ -138,18 +158,23 @@ func processExecutable(processID uint32) (string, error) {
 	return filepath.Clean(windows.UTF16ToString(buffer[:size])), nil
 }
 
-func addRunningApplication(applications map[string]RunningApplication, title, executable string) {
+func addRunningApplication(applications map[string]RunningApplication, title, executable string, processID uint32) {
 	executable = filepath.Clean(strings.TrimSpace(executable))
 	if executable == "." || !strings.EqualFold(filepath.Ext(executable), ".exe") {
 		return
 	}
 	key := strings.ToLower(executable)
-	if _, exists := applications[key]; exists {
-		return
+	application := applications[key]
+	if application.Path == "" {
+		application.Name = filepath.Base(executable)
+		application.Path = executable
 	}
-	applications[key] = RunningApplication{
-		Name:  filepath.Base(executable),
-		Title: strings.TrimSpace(title),
-		Path:  executable,
+	application.PIDs = append(application.PIDs, processID)
+	if title = strings.TrimSpace(title); title != "" {
+		application.HasWindow = true
+		if application.Title == "" {
+			application.Title = title
+		}
 	}
+	applications[key] = application
 }

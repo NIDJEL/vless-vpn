@@ -1,6 +1,7 @@
 export type ConnectionState = "stopped" | "starting" | "connected" | "degraded" | "stopping" | "error";
 export type ConnectionMode = "system_proxy" | "tun";
 export type Locale = "ru" | "en";
+export type AppRoutingMode = "all_vpn" | "selected_vpn";
 
 export interface ProfileSummary {
   id: string;
@@ -8,7 +9,7 @@ export interface ProfileSummary {
   protocol: "vless" | "socks5";
   server: string;
   port: number;
-  transport: "" | "tcp" | "ws" | "grpc";
+  transport: "" | "tcp" | "ws" | "grpc" | "http" | "httpupgrade";
   security: "" | "tls" | "reality";
   sourceId?: string;
   latencyMs?: number;
@@ -50,6 +51,10 @@ export interface Settings {
   strictRoute: boolean;
   bypassRussianServices: boolean;
   directApps: string[];
+  vpnApps: string[];
+  appRoutingMode: AppRoutingMode;
+  localProxyPort: number;
+  localDirectProxyPort: number;
   launchAtLogin: boolean;
   autoConnect: boolean;
   minimizeToTray: boolean;
@@ -61,6 +66,17 @@ export interface RunningApplication {
   name: string;
   title: string;
   path: string;
+  icon?: string;
+  pids: number[];
+  processCount: number;
+  hasWindow: boolean;
+}
+
+export interface InstalledBrowser {
+  id: string;
+  name: string;
+  path: string;
+  icon?: string;
 }
 
 export interface TrafficStats {
@@ -78,6 +94,7 @@ export interface ConnectionStatus {
   since?: string;
   lastError?: string;
   proxyPort?: number;
+  directProxyPort?: number;
   stats: TrafficStats;
 }
 

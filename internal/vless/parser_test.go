@@ -43,6 +43,21 @@ func TestParseGRPCTLS(t *testing.T) {
 	}
 }
 
+func TestParseHTTPAndHTTPUpgrade(t *testing.T) {
+	for _, item := range []struct{ raw, want string }{
+		{"vless://24aa6d78-ced7-4661-9b6c-28b2b41152b5@example.com:443?security=tls&type=h2&sni=example.com&host=cdn.example.com&path=%2Fh2", model.TransportHTTP},
+		{"vless://24aa6d78-ced7-4661-9b6c-28b2b41152b5@example.com:443?security=tls&type=httpupgrade&sni=example.com&host=cdn.example.com&path=%2Fup", model.TransportHTTPUpgrade},
+	} {
+		profile, err := ParseURI(item.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if profile.Transport != item.want || profile.Host != "cdn.example.com" {
+			t.Fatalf("unexpected imported transport: %#v", profile)
+		}
+	}
+}
+
 func TestParseTCPTLSWithALPN(t *testing.T) {
 	raw := "vless://24aa6d78-ced7-4661-9b6c-28b2b41152b5@tls.example.com:443?security=tls&type=tcp&sni=tls.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1#TLS%20TCP"
 	profile, err := ParseURI(raw)

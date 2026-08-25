@@ -9,6 +9,7 @@ import type {
   ProfileSummary,
   RefreshResult,
   RunningApplication,
+  InstalledBrowser,
   Settings,
   Subscription,
 } from "./types";
@@ -34,6 +35,9 @@ export type AppAPI = {
   GetSettings(): Promise<Settings>;
   SaveSettings(settings: Settings): Promise<Settings>;
   ListRunningApplications(): Promise<RunningApplication[]>;
+  ListInstalledBrowsers(): Promise<InstalledBrowser[]>;
+  LaunchVPNBrowser(browserId: string, urls: string[]): Promise<void>;
+  LaunchBrowserWorkspace(browserId: string, urls: string[], route: "vpn" | "direct"): Promise<void>;
   SelectDirectApplication(): Promise<string>;
   GetDiagnostics(): Promise<DiagnosticEntry[]>;
   ClearDiagnostics(): Promise<void>;

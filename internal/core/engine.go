@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,8 @@ type Engine struct {
 	controllerSecret string
 	statsCancel      context.CancelFunc
 	healthCancel     context.CancelFunc
+	healthFailures   int
+	lastTrafficAt    time.Time
 }
 
 var tunnelProbeFallbackURLs = []string{
@@ -47,6 +50,8 @@ func (e *Engine) Start(options StartOptions) error {
 	e.status = model.ConnectionStatus{
 		State: model.StateStarting, ActiveProfileID: options.Profile.ID, Mode: options.Mode,
 	}
+	e.healthFailures = 0
+	e.lastTrafficAt = time.Time{}
 	config, err := BuildConfig(options)
 	if err != nil {
 		e.setErrorLocked(err)
@@ -90,7 +95,7 @@ func (e *Engine) Start(options StartOptions) error {
 	e.controllerSecret = options.ControllerSecret
 	e.status = model.ConnectionStatus{
 		State: model.StateRunning, ActiveProfileID: options.Profile.ID, Mode: options.Mode,
-		Since: time.Now().UTC(), ProxyPort: options.ProxyPort,
+		Since: time.Now().UTC(), ProxyPort: options.ProxyPort, DirectProxyPort: options.DirectProxyPort,
 	}
 	statsCtx, statsCancel := context.WithCancel(context.Background())
 	e.statsCancel = statsCancel
@@ -137,47 +142,62 @@ func (e *Engine) Stop() error {
 }
 
 func (e *Engine) monitorHealth(ctx context.Context, options StartOptions) {
-	timer := time.NewTimer(10 * time.Second)
+	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return
-	case <-timer.C:
-	}
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	failures := 0
 	for {
-		err := probeThroughTunnel(ctx, options)
-		if err == nil {
-			failures = 0
-			e.recordHealth(true, nil)
-		} else if !errors.Is(err, context.Canceled) {
-			failures++
-			if failures >= 1 {
-				e.recordHealth(false, err)
-			}
-		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
+		err := checkTunnelHealthCycle(ctx, options, probeThroughTunnel, e.resetNetwork)
+		if !errors.Is(err, context.Canceled) {
+			e.recordHealth(err)
+		}
+		timer.Reset(15 * time.Second)
 	}
 }
 
+type tunnelProbe func(context.Context, StartOptions) error
+
+// checkTunnelHealthCycle verifies the current path and, when every probe
+// endpoint fails, discards sing-box's cached outbound connections before one
+// immediate retry. This clears half-open gRPC/TCP sessions without rebuilding
+// the TUN interface or waiting for the operating-system TCP timeout.
+func checkTunnelHealthCycle(
+	ctx context.Context,
+	options StartOptions,
+	probe tunnelProbe,
+	resetNetwork func() bool,
+) error {
+	firstErr := probe(ctx, options)
+	if firstErr == nil || errors.Is(firstErr, context.Canceled) {
+		return firstErr
+	}
+	if !resetNetwork() {
+		return firstErr
+	}
+	retryErr := probe(ctx, options)
+	if retryErr == nil || errors.Is(retryErr, context.Canceled) {
+		return retryErr
+	}
+	return fmt.Errorf("tunnel check failed (%v); retry after network reset failed: %w", firstErr, retryErr)
+}
+
+func (e *Engine) resetNetwork() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.instance == nil || (e.status.State != model.StateRunning && e.status.State != model.StateDegraded) {
+		return false
+	}
+	if !e.lastTrafficAt.IsZero() && time.Since(e.lastTrafficAt) <= 30*time.Second {
+		return false
+	}
+	e.instance.Router().ResetNetwork()
+	return true
+}
+
 func probeThroughTunnel(ctx context.Context, options StartOptions) error {
-	transport := &http.Transport{
-		ForceAttemptHTTP2: true,
-		Proxy: http.ProxyURL(&url.URL{
-			Scheme: "http", Host: net.JoinHostPort("127.0.0.1", fmt.Sprint(options.ProxyPort)),
-		}),
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
-		Transport:     transport,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	probeURLs := make([]string, 0, 1+len(tunnelProbeFallbackURLs))
 	seen := make(map[string]struct{}, 1+len(tunnelProbeFallbackURLs))
 	for _, probeURL := range append([]string{options.Settings.LatencyTestURL}, tunnelProbeFallbackURLs...) {
@@ -188,23 +208,49 @@ func probeThroughTunnel(ctx context.Context, options StartOptions) error {
 		probeURLs = append(probeURLs, probeURL)
 	}
 
-	var lastErr error
+	if len(probeURLs) == 0 {
+		return errors.New("no connectivity check URLs configured")
+	}
+	probeCtx, cancelAll := context.WithCancel(ctx)
+	defer cancelAll()
+	type result struct {
+		url string
+		err error
+	}
+	results := make(chan result, len(probeURLs))
 	for _, probeURL := range probeURLs {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		attemptCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		err := probeURLThroughTunnel(attemptCtx, client, probeURL)
-		cancel()
-		if err == nil {
+		go func(target string) {
+			transport := &http.Transport{
+				ForceAttemptHTTP2: true,
+				Proxy: http.ProxyURL(&url.URL{
+					Scheme: "http", Host: net.JoinHostPort("127.0.0.1", fmt.Sprint(options.ProxyPort)),
+				}),
+			}
+			defer transport.CloseIdleConnections()
+			client := &http.Client{
+				Transport:     transport,
+				CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+			}
+			attemptCtx, cancel := context.WithTimeout(probeCtx, 4*time.Second)
+			err := probeURLThroughTunnel(attemptCtx, client, target)
+			cancel()
+			results <- result{url: target, err: err}
+		}(probeURL)
+	}
+	errorsByURL := make([]string, 0, len(probeURLs))
+	for range probeURLs {
+		result := <-results
+		if result.err == nil {
+			cancelAll()
 			return nil
 		}
-		lastErr = err
+		if errors.Is(result.err, context.Canceled) && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		errorsByURL = append(errorsByURL, fmt.Sprintf("%s: %v", result.url, result.err))
 	}
-	if lastErr == nil {
-		lastErr = errors.New("no connectivity check URLs configured")
-	}
-	return fmt.Errorf("all tunnel connectivity checks failed: %w", lastErr)
+	sort.Strings(errorsByURL)
+	return fmt.Errorf("all tunnel connectivity checks failed: %s", strings.Join(errorsByURL, "; "))
 }
 
 func probeURLThroughTunnel(ctx context.Context, client *http.Client, probeURL string) error {
@@ -227,21 +273,36 @@ func probeURLThroughTunnel(ctx context.Context, client *http.Client, probeURL st
 	return nil
 }
 
-func (e *Engine) recordHealth(healthy bool, healthErr error) {
+func (e *Engine) recordHealth(healthErr error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.instance == nil || (e.status.State != model.StateRunning && e.status.State != model.StateDegraded) {
 		return
 	}
-	if healthy {
+	if healthErr == nil {
+		e.healthFailures = 0
 		e.status.State = model.StateRunning
 		e.status.LastError = ""
 		return
 	}
-	e.status.State = model.StateDegraded
-	if healthErr != nil {
-		e.status.LastError = "connection health check failed: " + healthErr.Error()
+	// An HTTP connectivity endpoint can be blocked while the tunnel is still
+	// carrying real application traffic. Never downgrade a demonstrably live
+	// tunnel because a synthetic probe happened to fail.
+	if !e.lastTrafficAt.IsZero() && time.Since(e.lastTrafficAt) <= 30*time.Second {
+		e.healthFailures = 0
+		e.status.State = model.StateRunning
+		e.status.LastError = ""
+		return
 	}
+	e.healthFailures++
+	// A single fully failed cycle is treated as packet loss. Degraded is shown
+	// only after two consecutive cycles, each of which already retried after a
+	// sing-box network reset.
+	if e.healthFailures < 2 {
+		return
+	}
+	e.status.State = model.StateDegraded
+	e.status.LastError = "connection health check failed: " + healthErr.Error()
 }
 
 func (e *Engine) Status() model.ConnectionStatus {
@@ -305,23 +366,77 @@ func (e *Engine) pollStats(ctx context.Context) {
 				stats.DownloadRate = int64(float64(snapshot.DownloadTotal-previousDownload) / seconds)
 			}
 		}
-		previousUpload, previousDownload, previousAt = snapshot.UploadTotal, snapshot.DownloadTotal, now
 		e.mu.Lock()
 		if e.status.State == model.StateRunning || e.status.State == model.StateDegraded {
+			if snapshot.UploadTotal > previousUpload || snapshot.DownloadTotal > previousDownload {
+				e.lastTrafficAt = now
+			}
 			e.status.Stats = stats
 		}
 		e.mu.Unlock()
+		previousUpload, previousDownload, previousAt = snapshot.UploadTotal, snapshot.DownloadTotal, now
 	}
 }
 
-func (e *Engine) Latency(ctx context.Context, profile model.Profile, _ model.Settings, _ string) (time.Duration, error) {
-	address := net.JoinHostPort(profile.Server, fmt.Sprint(profile.Port))
-	return measureTCPConnectLatency(ctx, address, 3)
+func (e *Engine) Latency(ctx context.Context, profile model.Profile, settings model.Settings, dataDirectory string) (time.Duration, error) {
+	proxyPort, err := freePort()
+	if err != nil {
+		return 0, err
+	}
+	directProxyPort, err := freePort()
+	if err != nil {
+		return 0, err
+	}
+	for directProxyPort == proxyPort {
+		directProxyPort, err = freePort()
+		if err != nil {
+			return 0, err
+		}
+	}
+	controllerPort, err := freePort()
+	if err != nil {
+		return 0, err
+	}
+	for controllerPort == proxyPort || controllerPort == directProxyPort {
+		controllerPort, err = freePort()
+		if err != nil {
+			return 0, err
+		}
+	}
+	settings.Mode = model.ModeSystemProxy
+	options := StartOptions{
+		Profile: profile, Settings: settings, Mode: model.ModeSystemProxy,
+		DataDirectory: dataDirectory, ProxyPort: proxyPort, DirectProxyPort: directProxyPort,
+		ControllerPort: controllerPort, ControllerSecret: randomSecret(),
+	}
+	config, err := BuildConfig(options)
+	if err != nil {
+		return 0, err
+	}
+	parsed, baseCtx, err := ParseConfig(config, dataDirectory)
+	if err != nil {
+		return 0, fmt.Errorf("invalid profile configuration: %w", err)
+	}
+	instanceCtx, cancel := context.WithCancel(baseCtx)
+	defer cancel()
+	instance, err := box.New(box.Options{Options: parsed, Context: instanceCtx})
+	if err != nil {
+		return 0, fmt.Errorf("create profile probe: %w", err)
+	}
+	defer instance.Close()
+	started := time.Now()
+	if err := instance.Start(); err != nil {
+		return 0, fmt.Errorf("start profile probe: %w", err)
+	}
+	if err := probeThroughTunnel(ctx, options); err != nil {
+		return 0, fmt.Errorf("full tunnel test failed: %w", err)
+	}
+	return time.Since(started), nil
 }
 
-// measureTCPConnectLatency reports the median TCP handshake time. Tunnel
-// health is checked separately, so the UI ping does not include VLESS,
-// REALITY/TLS and HTTP probe setup time.
+// measureTCPConnectLatency is retained as a focused network primitive for
+// diagnostics and tests. The UI latency test above deliberately verifies the
+// complete VLESS/REALITY/TLS/transport path instead of only a TCP SYN.
 func measureTCPConnectLatency(ctx context.Context, address string, attempts int) (time.Duration, error) {
 	if attempts < 1 {
 		return 0, errors.New("latency attempts must be positive")
@@ -366,6 +481,15 @@ func freePort() (uint16, error) {
 }
 
 func FreePort() (uint16, error) { return freePort() }
+
+func PortAvailable(port uint16) bool {
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", fmt.Sprint(port)))
+	if err != nil {
+		return false
+	}
+	_ = listener.Close()
+	return true
+}
 
 func randomSecret() string {
 	var value [32]byte

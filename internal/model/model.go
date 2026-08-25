@@ -19,9 +19,14 @@ const (
 	ProtocolVLESS  = "vless"
 	ProtocolSOCKS5 = "socks5"
 
-	TransportTCP       = "tcp"
-	TransportWebSocket = "ws"
-	TransportGRPC      = "grpc"
+	TransportTCP         = "tcp"
+	TransportWebSocket   = "ws"
+	TransportGRPC        = "grpc"
+	TransportHTTP        = "http"
+	TransportHTTPUpgrade = "httpupgrade"
+
+	AppRoutingAllVPN      = "all_vpn"
+	AppRoutingSelectedVPN = "selected_vpn"
 
 	SecurityTLS     = "tls"
 	SecurityReality = "reality"
@@ -129,6 +134,12 @@ func (p *Profile) Normalize() {
 	if p.Transport == "gun" {
 		p.Transport = TransportGRPC
 	}
+	if p.Transport == "h2" {
+		p.Transport = TransportHTTP
+	}
+	if p.Transport == "http-upgrade" || p.Transport == "http_upgrade" {
+		p.Transport = TransportHTTPUpgrade
+	}
 	if p.Protocol == ProtocolVLESS && p.Path == "" && p.Transport == TransportWebSocket {
 		p.Path = "/"
 	}
@@ -175,7 +186,7 @@ func (p Profile) Validate() error {
 		return errors.New("invalid VLESS UUID")
 	}
 	switch p.Transport {
-	case TransportTCP, TransportWebSocket, TransportGRPC:
+	case TransportTCP, TransportWebSocket, TransportGRPC, TransportHTTP, TransportHTTPUpgrade:
 	default:
 		return fmt.Errorf("unsupported transport %q", p.Transport)
 	}
@@ -252,6 +263,10 @@ type Settings struct {
 	StrictRoute           bool     `json:"strictRoute"`
 	BypassRussianServices bool     `json:"bypassRussianServices"`
 	DirectApps            []string `json:"directApps"`
+	VPNApps               []string `json:"vpnApps"`
+	AppRoutingMode        string   `json:"appRoutingMode"`
+	LocalProxyPort        uint16   `json:"localProxyPort"`
+	LocalDirectProxyPort  uint16   `json:"localDirectProxyPort"`
 	LaunchAtLogin         bool     `json:"launchAtLogin"`
 	AutoConnect           bool     `json:"autoConnect"`
 	MinimizeToTray        bool     `json:"minimizeToTray"`
@@ -263,6 +278,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Mode: ModeSystemProxy, Locale: "ru", DoHURL: "https://cloudflare-dns.com/dns-query",
 		StrictRoute: true, BypassRussianServices: true, MinimizeToTray: true,
+		AppRoutingMode: AppRoutingAllVPN, LocalProxyPort: 20809, LocalDirectProxyPort: 20810,
 		LatencyTestURL: "https://cp.cloudflare.com/generate_204",
 	}
 }
@@ -280,9 +296,30 @@ func (s *Settings) Normalize() {
 	if s.LatencyTestURL == "" {
 		s.LatencyTestURL = DefaultSettings().LatencyTestURL
 	}
-	seen := make(map[string]struct{}, len(s.DirectApps))
-	directApps := make([]string, 0, len(s.DirectApps))
-	for _, application := range s.DirectApps {
+	if s.AppRoutingMode != AppRoutingAllVPN && s.AppRoutingMode != AppRoutingSelectedVPN {
+		s.AppRoutingMode = AppRoutingAllVPN
+	}
+	if s.LocalProxyPort == 0 {
+		s.LocalProxyPort = DefaultSettings().LocalProxyPort
+	}
+	if s.LocalDirectProxyPort == 0 {
+		s.LocalDirectProxyPort = DefaultSettings().LocalDirectProxyPort
+	}
+	s.DirectApps = normalizeApplications(s.DirectApps)
+	s.VPNApps = normalizeApplications(s.VPNApps)
+	// A process cannot be both direct and proxied. Prefer the explicit rule
+	// that is meaningful for the selected routing mode.
+	if s.AppRoutingMode == AppRoutingAllVPN {
+		s.VPNApps = excludeApplications(s.VPNApps, s.DirectApps)
+	} else {
+		s.DirectApps = excludeApplications(s.DirectApps, s.VPNApps)
+	}
+}
+
+func normalizeApplications(input []string) []string {
+	seen := make(map[string]struct{}, len(input))
+	applications := make([]string, 0, len(input))
+	for _, application := range input {
 		application = filepath.Clean(strings.TrimSpace(application))
 		if !filepath.IsAbs(application) || !strings.EqualFold(filepath.Ext(application), ".exe") {
 			continue
@@ -292,12 +329,26 @@ func (s *Settings) Normalize() {
 			continue
 		}
 		seen[key] = struct{}{}
-		directApps = append(directApps, application)
-		if len(directApps) == maxDirectApps {
+		applications = append(applications, application)
+		if len(applications) == maxDirectApps {
 			break
 		}
 	}
-	s.DirectApps = directApps
+	return applications
+}
+
+func excludeApplications(input, excluded []string) []string {
+	blocked := make(map[string]struct{}, len(excluded))
+	for _, application := range excluded {
+		blocked[strings.ToLower(application)] = struct{}{}
+	}
+	result := input[:0]
+	for _, application := range input {
+		if _, exists := blocked[strings.ToLower(application)]; !exists {
+			result = append(result, application)
+		}
+	}
+	return result
 }
 
 func (s Settings) Validate() error {
@@ -307,10 +358,30 @@ func (s Settings) Validate() error {
 	if len(s.DirectApps) > maxDirectApps {
 		return fmt.Errorf("no more than %d direct applications are allowed", maxDirectApps)
 	}
+	if len(s.VPNApps) > maxDirectApps {
+		return fmt.Errorf("no more than %d VPN applications are allowed", maxDirectApps)
+	}
 	for _, application := range s.DirectApps {
 		if !filepath.IsAbs(application) || !strings.EqualFold(filepath.Ext(application), ".exe") {
 			return fmt.Errorf("direct application must be an absolute .exe path: %q", application)
 		}
+	}
+	for _, application := range s.VPNApps {
+		if !filepath.IsAbs(application) || !strings.EqualFold(filepath.Ext(application), ".exe") {
+			return fmt.Errorf("VPN application must be an absolute .exe path: %q", application)
+		}
+	}
+	if s.AppRoutingMode != AppRoutingAllVPN && s.AppRoutingMode != AppRoutingSelectedVPN {
+		return fmt.Errorf("unsupported application routing mode %q", s.AppRoutingMode)
+	}
+	if s.LocalProxyPort < 1024 {
+		return errors.New("local proxy port must be between 1024 and 65535")
+	}
+	if s.LocalDirectProxyPort < 1024 {
+		return errors.New("local direct proxy port must be between 1024 and 65535")
+	}
+	if s.LocalDirectProxyPort == s.LocalProxyPort {
+		return errors.New("local VPN and direct proxy ports must be different")
 	}
 	doh, err := url.Parse(s.DoHURL)
 	if err != nil || doh.Scheme != "https" || doh.Hostname() == "" {
@@ -338,6 +409,7 @@ type ConnectionStatus struct {
 	Since           time.Time    `json:"since,omitempty"`
 	LastError       string       `json:"lastError,omitempty"`
 	ProxyPort       uint16       `json:"proxyPort,omitempty"`
+	DirectProxyPort uint16       `json:"directProxyPort,omitempty"`
 	Stats           TrafficStats `json:"stats"`
 }
 

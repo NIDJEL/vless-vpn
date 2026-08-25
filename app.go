@@ -25,7 +25,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const appVersion = "1.2.3"
+const appVersion = "1.3.1"
 
 type App struct {
 	ctx            context.Context
@@ -370,15 +370,22 @@ func (a *App) connect(ctx context.Context, profileID, mode string) (model.Connec
 		settings.Mode = mode
 	}
 	settings.Normalize()
-	proxyPort, err := core.FreePort()
-	if err != nil {
-		return model.ConnectionStatus{}, err
+	proxyPort := settings.LocalProxyPort
+	directProxyPort := settings.LocalDirectProxyPort
+	if directProxyPort == proxyPort {
+		return model.ConnectionStatus{}, errors.New("local VPN and direct proxy ports must be different")
+	}
+	if !core.PortAvailable(proxyPort) {
+		return model.ConnectionStatus{}, fmt.Errorf("local proxy port %d is already in use", proxyPort)
+	}
+	if !core.PortAvailable(directProxyPort) {
+		return model.ConnectionStatus{}, fmt.Errorf("local direct proxy port %d is already in use", directProxyPort)
 	}
 	controllerPort, err := core.FreePort()
 	if err != nil {
 		return model.ConnectionStatus{}, err
 	}
-	for controllerPort == proxyPort {
+	for controllerPort == proxyPort || controllerPort == directProxyPort {
 		controllerPort, err = core.FreePort()
 		if err != nil {
 			return model.ConnectionStatus{}, err
@@ -386,7 +393,7 @@ func (a *App) connect(ctx context.Context, profileID, mode string) (model.Connec
 	}
 	options := core.StartOptions{
 		Profile: profile, Settings: settings, Mode: settings.Mode,
-		DataDirectory: a.store.Directory(), ProxyPort: proxyPort,
+		DataDirectory: a.store.Directory(), ProxyPort: proxyPort, DirectProxyPort: directProxyPort,
 		ControllerPort: controllerPort, ControllerSecret: core.RandomSecret(),
 	}
 	status, err := a.core.Start(ctx, options)
@@ -553,6 +560,35 @@ func (a *App) SelectDirectApplication() (string, error) {
 
 func (a *App) ListRunningApplications() ([]platform.RunningApplication, error) {
 	return platform.ListRunningApplications()
+}
+
+func (a *App) ListInstalledBrowsers() []platform.InstalledBrowser {
+	return platform.ListInstalledBrowsers()
+}
+
+func (a *App) LaunchVPNBrowser(browserID string, urls []string) error {
+	return a.LaunchBrowserWorkspace(browserID, urls, "vpn")
+}
+
+func (a *App) LaunchBrowserWorkspace(browserID string, urls []string, route string) error {
+	status, err := a.GetStatus()
+	if err != nil {
+		return err
+	}
+	if status.State != model.StateRunning && status.State != model.StateDegraded {
+		return errors.New("connect VPN before opening a browser workspace")
+	}
+	proxyPort := status.ProxyPort
+	if route == "direct" {
+		proxyPort = status.DirectProxyPort
+	} else if route != "vpn" {
+		return fmt.Errorf("unsupported browser route %q", route)
+	}
+	if err := platform.LaunchBrowserWorkspace(browserID, route, proxyPort, urls, a.store.Directory()); err != nil {
+		return err
+	}
+	a.logs.Add("info", strings.ToUpper(route)+" browser workspace opened")
+	return nil
 }
 
 func (a *App) GetDiagnostics() []model.DiagnosticEntry { return a.logs.Entries() }

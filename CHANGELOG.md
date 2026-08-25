@@ -4,6 +4,40 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.3.1] - 2026-08-25
+
+### Added
+
+- Isolated direct browser workspaces for selected tabs, including sites such as Twitch that should bypass the VPN regardless of their top-level domain.
+- Separate loopback-only mixed proxies for forced VPN and forced direct browser windows, with independent Chromium/Firefox profiles so the routes cannot be accidentally reused.
+
+### Security
+
+- Updated the pinned Go toolchain to 1.26.6, including standard-library fixes reported by `govulncheck` for Go 1.26.5.
+
+## [1.3.0] - 2026-08-25
+
+### Added
+
+- Dedicated Apps tab with executable icons, visible-window and all-process views, child PID grouping, search, and per-app Direct/VPN/Default routing controls.
+- Two TUN policies: VPN by default with exclusions, or direct by default with VPN only for selected applications.
+- Isolated VPN browser workspaces for Chrome, Edge, Brave, Vivaldi, and Firefox, with a user-selected group of tabs routed through a loopback-only SOCKS5 proxy.
+- VLESS HTTP/H2 and HTTPUpgrade transport import, editing, validation, and sing-box configuration support.
+- Full-tunnel profile testing and one-click selection of the fastest working profile.
+
+### Fixed
+
+- Application rules now match both the canonical Win32 process path and executable name, covering Chromium child processes and avoiding silent exclusion misses.
+- Synthetic connectivity checks run concurrently and no longer mark a tunnel unstable while real application traffic is flowing.
+- Degraded state now requires two consecutive failed check/reset cycles; gRPC sessions use keepalive to detect half-open paths earlier.
+- The local browser/system proxy uses a stable loopback-only port across reconnects.
+
+## [1.2.4] - 2026-08-25
+
+### Fixed
+
+- Health monitoring now resets cached sing-box connections and retries before reporting an unstable tunnel, recovering half-open gRPC/TCP sessions without restarting the TUN interface.
+
 ## [1.2.3] - 2026-08-09
 
 ### Fixed

@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:GOTOOLCHAIN = "go1.26.6"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $buildTags = "with_utls with_grpc with_clash_api"
 $wailsConfig = Get-Content -LiteralPath (Join-Path $projectRoot "wails.json") -Raw | ConvertFrom-Json

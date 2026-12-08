@@ -1,4 +1,4 @@
-Vless VPN portable 1.3.2 (Windows x64)
+Vless VPN portable 1.3.3 (Windows x64)
 
 Запустите VlessVPN.exe. Системный прокси не требует повышения прав. Режим TUN направляет через VPN весь трафик и запрашивает UAC при подключении.
 

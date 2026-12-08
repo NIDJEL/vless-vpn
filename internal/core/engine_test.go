@@ -15,6 +15,30 @@ import (
 	box "github.com/sagernet/sing-box"
 )
 
+func TestStatusDoesNotWaitForNetworkOperation(t *testing.T) {
+	for _, state := range []string{model.StateStarting, model.StateStopping} {
+		t.Run(state, func(t *testing.T) {
+			engine := NewEngine()
+			engine.mu.Lock()
+			defer engine.mu.Unlock()
+			engine.status = model.ConnectionStatus{State: state, ActiveProfileID: "pending-profile"}
+			engine.publishStatusLocked()
+			// Starting and resetting a network can hold this lock for several seconds.
+			// IPC status reads must still finish inside the GUI's two-second deadline.
+			done := make(chan model.ConnectionStatus, 1)
+			go func() { done <- engine.Status() }()
+			select {
+			case status := <-done:
+				if status.State != state || status.ActiveProfileID != "pending-profile" {
+					t.Fatalf("unexpected snapshot: %#v", status)
+				}
+			case <-time.After(250 * time.Millisecond):
+				t.Fatal("status blocked behind the network operation")
+			}
+		})
+	}
+}
+
 func TestHealthStateTransitions(t *testing.T) {
 	engine := NewEngine()
 	engine.instance = &box.Box{}

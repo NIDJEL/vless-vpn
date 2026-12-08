@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.3.3] - 2026-12-08
+
+### Fixed
+
+- Keep status requests responsive while a tunnel starts, stops, or recovers. A slow network operation no longer makes the GUI display a false IPC `i/o timeout`.
+- Pause background status polling during user operations, discard late responses, and show the connecting/disconnecting state immediately.
+
 ## [1.3.2] - 2026-12-08
 
 ### Fixed

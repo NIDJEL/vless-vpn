@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/NIDJEL/vless-vpn/internal/model"
@@ -24,6 +25,7 @@ type Engine struct {
 	instance         *box.Box
 	cancel           context.CancelFunc
 	status           model.ConnectionStatus
+	statusSnapshot   atomic.Pointer[model.ConnectionStatus]
 	controllerPort   uint16
 	controllerSecret string
 	statsCancel      context.CancelFunc
@@ -39,18 +41,22 @@ var tunnelProbeFallbackURLs = []string{
 }
 
 func NewEngine() *Engine {
-	return &Engine{status: model.ConnectionStatus{State: model.StateStopped}}
+	engine := &Engine{status: model.ConnectionStatus{State: model.StateStopped}}
+	engine.publishStatusLocked()
+	return engine
 }
 
 func (e *Engine) Start(options StartOptions) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer e.publishStatusLocked()
 	if e.instance != nil {
 		return errors.New("core is already running")
 	}
 	e.status = model.ConnectionStatus{
 		State: model.StateStarting, ActiveProfileID: options.Profile.ID, Mode: options.Mode,
 	}
+	e.publishStatusLocked()
 	e.healthFailures = 0
 	e.lastTrafficAt = time.Time{}
 	if err := prepareRealityOptions(&options); err != nil {
@@ -128,10 +134,12 @@ func (e *Engine) Stop() error {
 	e.mu.Lock()
 	if e.instance == nil {
 		e.status = model.ConnectionStatus{State: model.StateStopped}
+		e.publishStatusLocked()
 		e.mu.Unlock()
 		return nil
 	}
 	e.status.State = model.StateStopping
+	e.publishStatusLocked()
 	instance := e.instance
 	cancel := e.cancel
 	statsCancel := e.statsCancel
@@ -156,6 +164,7 @@ func (e *Engine) Stop() error {
 	err := instance.Close()
 	e.mu.Lock()
 	e.status = model.ConnectionStatus{State: model.StateStopped}
+	e.publishStatusLocked()
 	e.controllerPort = 0
 	e.controllerSecret = ""
 	e.mu.Unlock()
@@ -360,9 +369,22 @@ func (e *Engine) recordHealth(healthErr error) {
 }
 
 func (e *Engine) Status() model.ConnectionStatus {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	return e.status
+	if e.mu.TryRLock() {
+		defer e.mu.RUnlock()
+		e.publishStatusLocked()
+		return e.status
+	}
+	// A slow start/stop or recovery must not make the GUI's IPC poll time out.
+	if snapshot := e.statusSnapshot.Load(); snapshot != nil {
+		return *snapshot
+	}
+	return model.ConnectionStatus{State: model.StateStopped}
+}
+
+// Call while holding mu (or before publishing a newly created Engine).
+func (e *Engine) publishStatusLocked() {
+	snapshot := e.status
+	e.statusSnapshot.Store(&snapshot)
 }
 
 func (e *Engine) setErrorLocked(err error) {

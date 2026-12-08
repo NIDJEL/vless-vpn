@@ -72,9 +72,17 @@ function App() {
 
   useEffect(() => { reload().catch(showError); }, [reload, showError]);
   useEffect(() => {
-    const timer = window.setInterval(() => api().GetStatus().then(setStatus).catch(() => undefined), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (busy) return;
+    let cancelled = false;
+    let pending = false;
+    const timer = window.setInterval(() => {
+      if (pending) return;
+      pending = true;
+      api().GetStatus().then((next) => { if (!cancelled) setStatus(next); })
+        .catch(() => undefined).finally(() => { pending = false; });
+    }, 1000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [busy]);
   useEffect(() => {
     if (tab !== "apps") return;
     void loadRunningApplications();
@@ -93,6 +101,7 @@ function App() {
     if (!settings || changing || (!running && !selectedId)) return;
     setBusy(true);
     setNotice(null);
+    setStatus((current) => ({ ...current, state: running ? "stopping" : "starting", lastError: "" }));
     try {
       setStatus(running ? await api().Disconnect() : await api().Connect(selectedId, settings.mode));
       await reload();

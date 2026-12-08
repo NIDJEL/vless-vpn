@@ -98,9 +98,9 @@ REALITY маскирует туннель от сетевых наблюдате
 
 Скрипт не перезаписывает работающий VPN и создаёт версионные файлы:
 
-- `build/bin/VlessVPN-v1.3.2.exe`
-- `build/bin/VlessVPN-portable-v1.3.2-x64.zip`
-- `build/bin/VlessVPN-Setup-v1.3.2-x64.exe`, если установлен NSIS
+- `build/bin/VlessVPN-v1.3.3.exe`
+- `build/bin/VlessVPN-portable-v1.3.3-x64.zip`
+- `build/bin/VlessVPN-Setup-v1.3.3-x64.exe`, если установлен NSIS
 
 Проверки вручную:
 

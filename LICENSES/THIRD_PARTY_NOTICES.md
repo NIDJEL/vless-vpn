@@ -2,8 +2,9 @@
 
 Vless VPN includes and links the following software:
 
-- **sing-box 1.13.12** — Copyright © 2022 nekohasekai. Licensed under GNU GPL version 3 or later, with the additional notice reproduced in `sing-box-LICENSE.txt`.
-- **sing-tun 0.8.9** — Copyright © 2022 nekohasekai. Licensed under GNU GPL version 3 or later.
+- **sing-box 1.14.6** — Copyright © 2022 nekohasekai. Licensed under GNU GPL version 3 or later, with the additional notice reproduced in `sing-box-LICENSE.txt`.
+- **Xray-core 26.11.9** — Copyright © Xray contributors. Mozilla Public License 2.0, reproduced in `xray-LICENSE.txt`. Official pinned source: https://github.com/XTLS/Xray-core/tree/v26.11.9 . The official Windows executable is bundled unchanged.
+- **sing-tun 0.9.7** — Copyright © 2022 nekohasekai. Licensed under GNU GPL version 3 or later.
 - **Wintun** — Copyright © 2017–2021 WireGuard LLC. MIT License, reproduced in `wintun-LICENSE.txt`.
 - **Wails 2.13.0** — Copyright © Wails contributors. MIT License.
 - **React 19.1.0** and **React DOM 19.1.0** — Copyright © Meta Platforms, Inc. and affiliates. MIT License.

@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+## [1.3.2] - 2026-12-08
+
+### Fixed
+
+- Use bundled official Xray 26.11.9 for REALITY/TCP and REALITY/gRPC, retaining the hybrid key share and fragmenting ClientHello for networks that drop large handshakes.
+- Keep the local sing-box to Xray connection on loopback for working TCP and UDP; bind the remote transport to the physical interface to avoid TUN routing loops.
+- Restart failed REALITY child processes and recover when the default interface changes. Close the child with its helper using a Windows Job object.
+
+### Added
+
+- Verify pinned runtime archive and executable hashes, repair the extraction cache, and pass credentials through stdin rather than a runtime configuration file.
+- Portable profile-file import, optional immediate connection, and a separate data directory for isolated checks. Refresh an already enabled Windows startup entry after an update.
+- Real local REALITY TCP/UDP and child recovery tests, plus an opt-in live server check.
+
+### Security
+
+- Update sing-box to 1.14.6, Go to 1.26.11, and audited Go/frontend dependencies. REALITY does not hide a datacenter exit IP from visited websites.
+
 ## [1.3.1] - 2026-08-25
 
 ### Added

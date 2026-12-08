@@ -21,6 +21,8 @@ frontend/dist/*
 .env.*
 !.env.example
 *.local
+internal/core/assets/*.zip
+internal/core/assets/*.download
 
 # Runtime data should never be committed
 vault.dat

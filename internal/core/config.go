@@ -13,6 +13,7 @@ import (
 	"github.com/NIDJEL/vless-vpn/internal/model"
 	approuting "github.com/NIDJEL/vless-vpn/internal/routing"
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter/certificate"
 	"github.com/sagernet/sing-box/adapter/endpoint"
 	"github.com/sagernet/sing-box/adapter/inbound"
 	"github.com/sagernet/sing-box/adapter/outbound"
@@ -39,6 +40,7 @@ type StartOptions struct {
 	DirectProxyPort  uint16         `json:"directProxyPort,omitempty"`
 	ControllerPort   uint16         `json:"controllerPort,omitempty"`
 	ControllerSecret string         `json:"controllerSecret,omitempty"`
+	RealityProxyPort uint16         `json:"-"`
 }
 
 func (o *StartOptions) Normalize() error {
@@ -111,7 +113,27 @@ func BuildConfig(options StartOptions) ([]byte, error) {
 	}
 
 	var proxyOutbound map[string]any
-	if options.Profile.Protocol == model.ProtocolSOCKS5 {
+	if options.RealityProxyPort != 0 {
+		interfaces, err := net.Interfaces()
+		if err != nil {
+			return nil, err
+		}
+		loopback := ""
+		for _, network := range interfaces {
+			if network.Flags&net.FlagLoopback != 0 {
+				loopback = network.Name
+				break
+			}
+		}
+		if loopback == "" {
+			return nil, errors.New("loopback interface is not available")
+		}
+		proxyOutbound = map[string]any{
+			"type": "socks", "tag": "proxy", "server": "127.0.0.1",
+			"server_port": options.RealityProxyPort, "version": "5",
+			"bind_interface": loopback,
+		}
+	} else if options.Profile.Protocol == model.ProtocolSOCKS5 {
 		proxyOutbound = map[string]any{
 			"type": "socks", "tag": "proxy", "server": options.Profile.Server,
 			"server_port": options.Profile.Port, "version": "5",
@@ -334,6 +356,6 @@ func minimalContext(ctx context.Context) context.Context {
 
 	return box.Context(
 		ctx, inboundRegistry, outboundRegistry, endpoint.NewRegistry(),
-		dnsRegistry, boxservice.NewRegistry(),
+		dnsRegistry, boxservice.NewRegistry(), certificate.NewRegistry(),
 	)
 }

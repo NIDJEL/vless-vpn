@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,20 +26,21 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const appVersion = "1.3.1"
+const appVersion = "1.3.2"
 
 type App struct {
-	ctx            context.Context
-	store          *storage.Store
-	core           *coreclient.Manager
-	proxy          *platform.ProxyManager
-	subscriptions  *subscription.Client
-	logs           *diagnostics.Logger
-	refreshMu      sync.Mutex
-	refreshing     map[string]bool
-	exiting        atomic.Bool
-	tray           *platform.Tray
-	singleInstance *platform.SingleInstance
+	ctx              context.Context
+	store            *storage.Store
+	core             *coreclient.Manager
+	proxy            *platform.ProxyManager
+	subscriptions    *subscription.Client
+	logs             *diagnostics.Logger
+	refreshMu        sync.Mutex
+	refreshing       map[string]bool
+	exiting          atomic.Bool
+	tray             *platform.Tray
+	singleInstance   *platform.SingleInstance
+	startupProfileID string
 }
 
 type BootstrapData struct {
@@ -82,6 +84,10 @@ func NewApp() (*App, error) {
 		return nil, err
 	}
 	dataDirectory := filepath.Join(configDirectory, "Vless VPN")
+	return newAppAtDirectory(dataDirectory)
+}
+
+func newAppAtDirectory(dataDirectory string) (*App, error) {
 	store, err := storage.New(dataDirectory, storage.NewDPAPIProtector())
 	if err != nil {
 		return nil, err
@@ -111,13 +117,59 @@ func (a *App) startup(ctx context.Context) {
 	a.tray.Start()
 	go a.backgroundTasks()
 	settings := a.store.Settings()
-	if settings.AutoConnect && settings.LastProfileID != "" {
+	if settings.LaunchAtLogin {
+		if err := platform.SetLaunchAtLogin(true); err != nil {
+			a.logs.Add("warning", "Could not refresh the startup application path: "+err.Error())
+		}
+	}
+	profileID := a.startupProfileID
+	if profileID == "" && settings.AutoConnect {
+		profileID = settings.LastProfileID
+	}
+	if profileID != "" {
 		go func() {
-			if _, err := a.Connect(settings.LastProfileID, settings.Mode); err != nil {
+			if _, err := a.Connect(profileID, settings.Mode); err != nil {
 				a.logs.Add("error", "Auto-connect failed: "+err.Error())
 			}
 		}()
 	}
+}
+
+// Import a single user-supplied file for a portable setup shortcut. Profile
+// credentials remain in the existing DPAPI store, never in command arguments.
+func (a *App) importStartupProfile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, 128*1024+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 128*1024 {
+		return "", errors.New("profile file is too large")
+	}
+	profile, err := vless.ParseURI(strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff")))
+	if err != nil {
+		return "", errors.New("profile file must contain one valid vless:// link")
+	}
+	for _, existing := range a.store.Profiles() {
+		if vless.Identity(existing) == vless.Identity(profile) {
+			profile = existing
+			break
+		}
+	}
+	saved, err := a.store.SaveProfile(profile)
+	if err != nil {
+		return "", err
+	}
+	settings := a.store.Settings()
+	settings.LastProfileID = saved.ID
+	if err := a.store.SaveSettings(settings); err != nil {
+		return "", err
+	}
+	return saved.ID, nil
 }
 
 func (a *App) shutdown(context.Context) {

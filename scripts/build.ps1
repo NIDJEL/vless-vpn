@@ -4,8 +4,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$env:GOTOOLCHAIN = "go1.26.6"
+$env:GOTOOLCHAIN = "go1.26.11"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+& (Join-Path $PSScriptRoot 'prepare-runtime.ps1')
 $buildTags = "with_utls with_grpc with_clash_api"
 $wailsConfig = Get-Content -LiteralPath (Join-Path $projectRoot "wails.json") -Raw | ConvertFrom-Json
 $artifactVersion = $wailsConfig.info.productVersion
@@ -84,6 +85,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\GPL-3.0.txt") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\sing-box-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
     Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\wintun-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
+    Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSES\xray-LICENSE.txt") -Destination (Join-Path $packageDirectory "LICENSES")
 
     $portableArchive = Join-Path $binDirectory "VlessVPN-portable-v$artifactVersion-x64.zip"
     if (Test-Path -LiteralPath $portableArchive) {

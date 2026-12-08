@@ -30,6 +30,7 @@ type Engine struct {
 	healthCancel     context.CancelFunc
 	healthFailures   int
 	lastTrafficAt    time.Time
+	reality          *realityRuntime
 }
 
 var tunnelProbeFallbackURLs = []string{
@@ -52,6 +53,10 @@ func (e *Engine) Start(options StartOptions) error {
 	}
 	e.healthFailures = 0
 	e.lastTrafficAt = time.Time{}
+	if err := prepareRealityOptions(&options); err != nil {
+		e.setErrorLocked(err)
+		return err
+	}
 	config, err := BuildConfig(options)
 	if err != nil {
 		e.setErrorLocked(err)
@@ -75,10 +80,22 @@ func (e *Engine) Start(options StartOptions) error {
 		e.setErrorLocked(fmt.Errorf("start sing-box: %w", err))
 		return err
 	}
-	verificationCtx, verificationCancel := context.WithTimeout(context.Background(), 7*time.Second)
+	reality, err := startRealityRuntime(ctx, options, instance)
+	if err != nil {
+		_ = instance.Close()
+		cancel()
+		e.setErrorLocked(err)
+		return err
+	}
+	verificationTimeout := 7 * time.Second
+	if reality != nil {
+		verificationTimeout = 12 * time.Second
+	}
+	verificationCtx, verificationCancel := context.WithTimeout(context.Background(), verificationTimeout)
 	verificationErr := probeThroughTunnel(verificationCtx, options)
 	verificationCancel()
 	if verificationErr != nil {
+		reality.Stop()
 		_ = instance.Close()
 		cancel()
 		if options.Profile.Protocol == model.ProtocolSOCKS5 {
@@ -90,6 +107,7 @@ func (e *Engine) Start(options StartOptions) error {
 		return verificationErr
 	}
 	e.instance = instance
+	e.reality = reality
 	e.cancel = cancel
 	e.controllerPort = options.ControllerPort
 	e.controllerSecret = options.ControllerSecret
@@ -118,10 +136,12 @@ func (e *Engine) Stop() error {
 	cancel := e.cancel
 	statsCancel := e.statsCancel
 	healthCancel := e.healthCancel
+	reality := e.reality
 	e.instance = nil
 	e.cancel = nil
 	e.statsCancel = nil
 	e.healthCancel = nil
+	e.reality = nil
 	e.mu.Unlock()
 	if statsCancel != nil {
 		statsCancel()
@@ -132,6 +152,7 @@ func (e *Engine) Stop() error {
 	if cancel != nil {
 		cancel()
 	}
+	reality.Stop()
 	err := instance.Close()
 	e.mu.Lock()
 	e.status = model.ConnectionStatus{State: model.StateStopped}
@@ -150,7 +171,10 @@ func (e *Engine) monitorHealth(ctx context.Context, options StartOptions) {
 			return
 		case <-timer.C:
 		}
-		err := checkTunnelHealthCycle(ctx, options, probeThroughTunnel, e.resetNetwork)
+		err := e.ensureRealityTransport()
+		if err == nil {
+			err = checkTunnelHealthCycle(ctx, options, probeThroughTunnel, e.resetNetwork)
+		}
 		if !errors.Is(err, context.Canceled) {
 			e.recordHealth(err)
 		}
@@ -194,7 +218,33 @@ func (e *Engine) resetNetwork() bool {
 		return false
 	}
 	e.instance.Router().ResetNetwork()
+	if e.reality != nil {
+		name, err := realityInterface(e.instance, e.reality.profile)
+		if err != nil {
+			return false
+		}
+		e.reality.Stop()
+		if err := e.reality.Ensure(name); err != nil {
+			return false
+		}
+	}
 	return true
+}
+
+func (e *Engine) ensureRealityTransport() error {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.instance == nil {
+		return context.Canceled
+	}
+	if e.reality == nil {
+		return nil
+	}
+	name, err := realityInterface(e.instance, e.reality.profile)
+	if err != nil {
+		return err
+	}
+	return e.reality.Ensure(name)
 }
 
 func probeThroughTunnel(ctx context.Context, options StartOptions) error {
@@ -231,7 +281,11 @@ func probeThroughTunnel(ctx context.Context, options StartOptions) error {
 				Transport:     transport,
 				CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 			}
-			attemptCtx, cancel := context.WithTimeout(probeCtx, 4*time.Second)
+			attemptTimeout := 4 * time.Second
+			if options.RealityProxyPort != 0 {
+				attemptTimeout = 8 * time.Second
+			}
+			attemptCtx, cancel := context.WithTimeout(probeCtx, attemptTimeout)
 			err := probeURLThroughTunnel(attemptCtx, client, target)
 			cancel()
 			results <- result{url: target, err: err}
@@ -409,6 +463,9 @@ func (e *Engine) Latency(ctx context.Context, profile model.Profile, settings mo
 		DataDirectory: dataDirectory, ProxyPort: proxyPort, DirectProxyPort: directProxyPort,
 		ControllerPort: controllerPort, ControllerSecret: randomSecret(),
 	}
+	if err := prepareRealityOptions(&options); err != nil {
+		return 0, err
+	}
 	config, err := BuildConfig(options)
 	if err != nil {
 		return 0, err
@@ -428,6 +485,11 @@ func (e *Engine) Latency(ctx context.Context, profile model.Profile, settings mo
 	if err := instance.Start(); err != nil {
 		return 0, fmt.Errorf("start profile probe: %w", err)
 	}
+	reality, err := startRealityRuntime(instanceCtx, options, instance)
+	if err != nil {
+		return 0, err
+	}
+	defer reality.Stop()
 	if err := probeThroughTunnel(ctx, options); err != nil {
 		return 0, fmt.Errorf("full tunnel test failed: %w", err)
 	}
